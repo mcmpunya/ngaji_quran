@@ -44,17 +44,14 @@ body {
   min-width: 40px; height: 40px; padding: 6px 10px;
   border: 1px solid var(--info); border-radius: 8px; background: #fff;
   color: var(--info-text); cursor: pointer; line-height: 1; font-size: 14px;
+  flex: none;
 }
 .btn svg { width: 20px; height: 20px; flex: none; }
 .btn:hover { background: var(--info); color: #fff; }
 .btn.on { background: var(--info); border-color: var(--info); color: #fff; }
-.fsreadout { font-size: 12px; color: var(--secondary); min-width: 44px; text-align: center; flex: none; }
-.authzone { display: flex; align-items: center; gap: 6px; flex: none; }
-.authzone .who { font-size: 12px; color: var(--secondary); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.authzone img.avatar { width: 28px; height: 28px; border-radius: 50%; }
 @media (max-width: 560px) {
-  .nav select { flex-basis: 100%; }
-  .btn { flex: 1 1 40px; }
+  .nav select { flex-basis: 100%; order: -1; }
+  .nav .btn { flex: 1 1 auto; }
 }
 
 /* ---------- surah header ---------- */
@@ -62,14 +59,7 @@ body {
   display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 26px 12px 8px; text-align: center;
 }
-.ornum {
-  width: 52px; height: 52px; display: flex; align-items: center; justify-content: center;
-  font-family: 'Amiri Quran', serif; font-size: 22px; color: var(--info-text);
-  border: 2px solid var(--info); border-radius: 12px; background: #e9f7fc;
-  transform: rotate(45deg); margin-bottom: 6px;
-}
-.ornum span { transform: rotate(-45deg); }
-.sname { margin: 0; font-family: 'Amiri Quran', serif; font-size: 26px; color: #0a58ca; font-weight: 400; }
+.sname { margin: 0; font-family: 'Amiri Quran', serif; font-size: clamp(24px, 7vw, 30px); color: #0a58ca; font-weight: 400; }
 .smeta { font-size: 12.5px; color: var(--secondary); direction: ltr; }
 
 /* ---------- mushaf flow ---------- */
@@ -108,6 +98,10 @@ body.has-terj .tbar { display: block; }
 .tbar .tref { font-size: 12px; color: var(--info-text); font-weight: 600; margin-bottom: 2px; }
 .tbar .ttext { font-size: 14px; color: #343a40; line-height: 1.6; }
 .tbar .ttext .text-secondary { color: var(--secondary); }
+/* leave room for the gesture bar on iPhone-class notches */
+@supports (padding: max(0px)) {
+  body.has-terj .tbar { padding-bottom: max(11px, env(safe-area-inset-bottom)); }
+}
 
 /* ---------- modals ---------- */
 .overlay {
@@ -115,6 +109,12 @@ body.has-terj .tbar { display: block; }
   display: none; align-items: center; justify-content: center; padding: 16px;
 }
 .overlay.open { display: flex; }
+/* phone: panels dock to the bottom sheet-style, easier to reach with a thumb */
+@media (max-width: 560px) {
+  .overlay { align-items: flex-end; padding: 0; }
+  .panel { border-radius: 14px 14px 0 0; max-height: 86vh; }
+  .panel-body { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+}
 .panel {
   background: #fff; border-radius: 12px; width: 100%; max-width: 380px; max-height: 82vh;
   display: flex; flex-direction: column; box-shadow: 0 16px 44px rgba(0, 0, 0, 0.22);
@@ -125,10 +125,10 @@ body.has-terj .tbar { display: block; }
 }
 .panel header .title { flex: 1; text-align: center; font-weight: 600; }
 .panel .panel-body { padding: 10px 14px; overflow: auto; }
-.xbtn { border: 0; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: var(--secondary); padding: 4px 8px; }
+.xbtn { border: 0; background: none; font-size: 20px; line-height: 1; cursor: pointer; color: var(--secondary); padding: 8px; min-width: 40px; min-height: 40px; }
 .btn-danger {
   border: 1px solid #dc3545; color: #dc3545; background: #fff; border-radius: 8px;
-  padding: 4px 10px; cursor: pointer; font-size: 13px;
+  padding: 8px 12px; cursor: pointer; font-size: 13px;
 }
 .btn-danger:hover { background: #dc3545; color: #fff; }
 .btn-sub {
@@ -136,17 +136,44 @@ body.has-terj .tbar { display: block; }
   border-radius: 8px; padding: 5px 12px; cursor: pointer; font-size: 13px;
 }
 .btn-sub:hover { background: #6c757d; color: #fff; }
+
+/* ---------- settings panel ---------- */
+.set-sect { padding: 12px 0 14px; border-bottom: 1px solid var(--border); text-align: left; }
+.set-sect:last-child { border-bottom: 0; padding-bottom: 4px; }
+.set-lbl {
+  font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--secondary); margin: 0 0 8px;
+}
+.acct { display: flex; align-items: center; gap: 10px; }
+.acct .avatar { width: 34px; height: 34px; border-radius: 50%; flex: none; }
+.acct .who { flex: 1; min-width: 0; font-size: 14px; color: #212529; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct .btn-danger { flex: none; }
+.oauth { display: flex; flex-direction: column; gap: 10px; }
+.oauth-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; height: 46px; border-radius: 10px; border: 1px solid var(--border);
+  background: #fff; font-size: 15px; font-weight: 600; color: #212529; cursor: pointer;
+}
+.oauth-btn:hover { border-color: #adb5bd; background: #f8f9fa; }
+.oauth-btn.google { border-color: #dadce0; }
+.oauth-btn.github { background: #24292e; border-color: #24292e; color: #fff; }
+.oauth-btn.github:hover { background: #1f2429; border-color: #1f2429; }
+.oauth-btn svg { flex: none; }
+.acct-note { text-align: center; font-size: 11.5px; color: var(--secondary); }
+.fstep { display: flex; align-items: center; gap: 10px; justify-content: center; padding: 2px 0 8px; }
+.fstep .btn { width: 44px; }
+.fsreadout { font-size: 13px; font-weight: 600; color: var(--info-text); min-width: 52px; text-align: center; flex: none; }
 .form-check { display: flex; align-items: center; gap: 8px; padding: 8px 2px; text-align: left; }
-.form-check input { width: 18px; height: 18px; accent-color: var(--info); }
-.form-check label { margin: 0; }
-.panel label.h5 { display: block; margin: 10px 2px 4px; font-weight: 600; }
-.panel select { width: 100%; height: 40px; border: 1px solid var(--border); border-radius: 8px; padding: 2px 8px; background: #fff; font-size: 15px; }
+.form-check input { width: 18px; height: 18px; accent-color: var(--info); flex: none; }
+.form-check label { margin: 0; min-height: 24px; }
+.panel select { width: 100%; height: 44px; border: 1px solid var(--border); border-radius: 8px; padding: 2px 8px; background: #fff; font-size: 15px; }
 .panel footer { display: flex; gap: 8px; justify-content: center; padding: 10px 14px; border-top: 1px solid var(--border); }
+
+/* ---------- bookmarks panel ---------- */
 .bmlist { list-style: none; margin: 0; padding: 0; }
-.bmlist li { display: flex; align-items: center; gap: 8px; padding: 8px 4px; border-bottom: 1px solid var(--border); }
-.bmlist li a { text-decoration: none; color: #0d6efd; font-family: 'Amiri Quran', serif; }
-.bmlist li a.bm-del { color: #dc3545; font-family: inherit; }
-.bmlist li .sync-note { font-size: 11px; color: var(--secondary); }
+.bmlist li { display: flex; align-items: center; gap: 8px; padding: 10px 4px; border-bottom: 1px solid var(--border); }
+.bmlist li a { text-decoration: none; color: #0d6efd; font-family: 'Amiri Quran', serif; font-size: 16px; }
+.bmlist li a.bm-del { color: #dc3545; font-family: inherit; font-size: 14px; min-width: 32px; min-height: 32px; display: inline-flex; align-items: center; justify-content: center; }
 .bmlist .empty { text-align: center; color: var(--secondary); padding: 14px 0; }
 
 /* ---------- verse menu ---------- */
@@ -155,7 +182,7 @@ body.has-terj .tbar { display: block; }
   border-radius: 8px; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
   min-width: 150px; padding: 4px 0; direction: ltr;
 }
-.vmenu a { display: block; padding: 8px 14px; color: #212529; text-decoration: none; font-size: 14px; white-space: nowrap; }
+.vmenu a { display: block; padding: 10px 14px; color: #212529; text-decoration: none; font-size: 14px; white-space: nowrap; }
 .vmenu a:hover { background: #e9f7fc; color: var(--info-text); }
 
 /* ---------- toast ---------- */
@@ -169,9 +196,10 @@ body.has-terj .tbar { display: block; }
 body.has-terj .toast { bottom: calc(64px + 26px); }
 
 /* ---------- footer ---------- */
-footer.page { padding: 22px 12px 30px; text-align: center; color: var(--secondary); font-size: 12.5px; line-height: 1.9; }
+footer.page { padding: 22px 12px 34px; text-align: center; color: var(--secondary); font-size: 12.5px; line-height: 1.9; }
 footer.page a { color: var(--info-text); }
 footer.page .kbd { direction: ltr; display: inline-block; }
+@media (pointer: coarse) { footer.page .kbd { display: none; } }
 
 /* bookmarks sync note */
 .bmsync { text-align: center; font-size: 11px; color: #6c757d; padding: 4px 0 8px; }

@@ -1,5 +1,5 @@
 /* Jom Ngaji Quran service worker — offline-first caching */
-const CACHE = 'jomngaji-v1';
+const CACHE = 'jomngaji-v2';
 const CORE = [
   '/', '/manifest.json',
   '/data/quran.json', '/data/surah.json', '/data/taf.json',
@@ -25,6 +25,10 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // never cache cross-origin audio etc.
+  // NEVER cache API traffic (auth session, bookmarks, prefs) — must always hit
+  // the network, else stale lists freeze sync and a cached guest session can
+  // pin the app signed-out. Pass through untouched.
+  if (url.pathname.startsWith('/api/')) return;
 
   // network-first for navigable pages so updates arrive, cache fallback offline
   if (e.request.mode === 'navigate') {

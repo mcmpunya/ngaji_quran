@@ -66,6 +66,7 @@ export default function MushafReader({ quran, surahList, tafsir }) {
   const [bmOpen, setBmOpen] = useState(false);
   const [setOpen, setSetOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState([]);
+  const [syncFailed, setSyncFailed] = useState(false); // signed in but DB unreachable
 
   const flowRef = useRef(null);
   const lineMapRef = useRef([]);
@@ -118,18 +119,32 @@ export default function MushafReader({ quran, surahList, tafsir }) {
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({ action: 'merge', bookmarks: local }),
               });
+              if (!up.ok) {
+                // server unreachable mid-merge: fall back to local list, no wipe
+                if (!cancelled) setBookmarks(local);
+                return;
+              }
               const merged = await up.json();
-              setBookmarks(merged.bookmarks || []);
-              setLocalBms(merged.bookmarks || []);
+              // merge endpoint returns { list, added } — not { bookmarks }
+              const list = merged.list || merged.bookmarks || [];
+              setBookmarks(list);
+              setLocalBms(list);
             } else {
               setBookmarks(data.bookmarks || []);
               setLocalBms(data.bookmarks || []);
             }
+            setSyncFailed(false);
             return;
           }
-        } catch {}
+          // signed in but sync backend unavailable (503): local mirror only
+          if (!cancelled) { setBookmarks(localBms()); setSyncFailed(true); }
+          return;
+        } catch {
+          if (!cancelled) { setBookmarks(localBms()); setSyncFailed(true); }
+          return;
+        }
       }
-      if (!cancelled) setBookmarks(localBms());
+      if (!cancelled) { setBookmarks(localBms()); setSyncFailed(false); } // guest: no sync to fail
     })();
     return () => { cancelled = true; };
   }, [syncKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -176,9 +191,15 @@ export default function MushafReader({ quran, surahList, tafsir }) {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ action, surah, ayah }),
       });
-      if (!res.ok) { showToast('Sync failed — check connection'); return localBms(); }
+      if (!res.ok) {
+        // keep local state authoritative; mark sync broken so the panel says so
+        setSyncFailed(true);
+        showToast('Sync failed — check connection');
+        return localBms();
+      }
       const data = await res.json();
       list = data.bookmarks || [];
+      setSyncFailed(false);
     } else {
       const cur = localBms();
       list = action === 'add'
@@ -502,7 +523,6 @@ export default function MushafReader({ quran, surahList, tafsir }) {
             <path d="M12 9h8" />
           </svg>
         </IconBtn>
-        <span className="fsreadout">{fontsize}px</span>
 
         <IconBtn title="Bookmarks" label="Bookmarks" onClick={() => setBmOpen(true)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
@@ -521,25 +541,10 @@ export default function MushafReader({ quran, surahList, tafsir }) {
           </svg>
         </IconBtn>
 
-        <div className="authzone">
-          {signedIn ? (
-            <>
-              {session.user.image && <img className="avatar" src={session.user.image} alt="" />}
-              <span className="who">{session.user.name || session.user.email}</span>
-              <button className="btn" type="button" onClick={() => signOut()}>Keluar</button>
-            </>
-          ) : (
-            <>
-              <button className="btn" type="button" onClick={() => signIn('google')}>Google</button>
-              <button className="btn" type="button" onClick={() => signIn('github')}>GitHub</button>
-            </>
-          )}
-        </div>
       </nav>
 
       <main>
         <section className="surahhead">
-          <div className="ornum"><span>{num(surah)}</span></div>
           <h1 className="sname">{surahName}</h1>
           <div className="smeta">{surahEng} · {ayatCount(surah)} ayat</div>
         </section>
@@ -584,18 +589,62 @@ export default function MushafReader({ quran, surahList, tafsir }) {
             <button className="xbtn" type="button" onClick={() => setSetOpen(false)}>&times;</button>
           </header>
           <div className="panel-body">
-            <div className="form-check">
-              <input id="cbTerj" type="checkbox" checked={terjemah} onChange={(e) => { setTerjemah(e.target.checked); lsSet('enableTerjemah', e.target.checked ? '1' : '0'); }} />
-              <label htmlFor="cbTerj">Terjemahan</label>
+            {/* ---- account: sign-in lives here, not in the nav ---- */}
+            <div className="set-sect">
+              <div className="set-lbl">Akaun</div>
+              {signedIn ? (
+                <div className="acct">
+                  {session.user.image && <img className="avatar" src={session.user.image} alt="" />}
+                  <span className="who">{session.user.name || session.user.email}</span>
+                  <button className="btn-danger" type="button" onClick={() => signOut()}>Keluar</button>
+                </div>
+              ) : (
+                <div className="oauth">
+                  <button className="oauth-btn google" type="button" onClick={() => signIn('google')}>
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                      <path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.2-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l-.1.1 2.3 1.8.2.1c1.9-1.8 3-4.4 3-7.9z"/>
+                      <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5l-.1.1-2.9 2.2v.1C3.2 21.3 7.3 24 12 24z"/>
+                      <path fill="#FBBC05" d="M5.2 14.4c-.3-.8-.4-1.6-.4-2.4s.2-1.7.4-2.4V9.5L2 7.2c-.9 1.7-1.4 3.6-1.4 5.8s.5 4.1 1.4 5.8l3.2-2.4z"/>
+                      <path fill="#EA4335" d="M12 4.8c2.2 0 3.7.9 4.6 1.7l3.3-3.2C17.9 1.5 15.2 0 12 0 7.3 0 3.2 2.7 1.4 6.7l3.2 2.5c1-2.9 3.6-4.4 7.4-4.4z"/>
+                    </svg>
+                    <span>Google</span>
+                  </button>
+                  <button className="oauth-btn github" type="button" onClick={() => signIn('github')}>
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                      <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.6-2-1.6-2-1.2-.8.1-.8.1-.8 1.4 0 2.1 1.4 2.1 1.4 1.2 2.1 3.1 1.5 3.9 1.1.1-1.1.5-1.8.9-2.3-3.1-.3-6.3-1.6-6.3-7 0-1.5.5-2.7 1.4-3.7-.2-.4-.6-1.7.1-3.5 0 0 1.1-.4 3.7 1.4a13 13 0 0 1 6.8 0c2.6-1.8 3.7-1.4 3.7-1.4.7 1.8.3 3.1.1 3.5.9 1 1.4 2.2 1.4 3.7 0 5.5-3.3 6.7-6.4 7 .5.4 1 1.2 1 2.3v3.4c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/>
+                    </svg>
+                    <span>GitHub</span>
+                  </button>
+                  <div className="acct-note">Sign in untuk menyegerak bookmark merentas peranti</div>
+                </div>
+              )}
             </div>
-            <div className="form-check">
-              <input id="cbArab" type="checkbox" checked={nomborArab} onChange={(e) => { setNomborArab(e.target.checked); lsSet('nomborArab', e.target.checked ? '1' : '0'); }} />
-              <label htmlFor="cbArab">Nombor Ayat Arab</label>
+
+            {/* ---- mushaf ---- */}
+            <div className="set-sect">
+              <div className="set-lbl">Mushaf</div>
+              <div className="fstep">
+                <button className="btn" type="button" title="Kecilkan font ( − )" aria-label="Kecilkan font" onClick={() => setFontsize((f) => Math.max(f - STEP, MINFS))}>−</button>
+                <span className="fsreadout">{fontsize}px</span>
+                <button className="btn" type="button" title="Besarkan font ( + )" aria-label="Besarkan font" onClick={() => setFontsize((f) => Math.min(f + STEP, MAXFS))}>+</button>
+              </div>
+              <div className="form-check">
+                <input id="cbTerj" type="checkbox" checked={terjemah} onChange={(e) => { setTerjemah(e.target.checked); lsSet('enableTerjemah', e.target.checked ? '1' : '0'); }} />
+                <label htmlFor="cbTerj">Terjemahan</label>
+              </div>
+              <div className="form-check">
+                <input id="cbArab" type="checkbox" checked={nomborArab} onChange={(e) => { setNomborArab(e.target.checked); lsSet('nomborArab', e.target.checked ? '1' : '0'); }} />
+                <label htmlFor="cbArab">Nombor Ayat Arab</label>
+              </div>
             </div>
-            <label className="h5" htmlFor="selqari">Qari</label>
-            <select id="selqari" value={qari} onChange={(e) => { setQari(e.target.value); lsSet('qari', e.target.value); }}>
-              {QARIS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-            </select>
+
+            {/* ---- qari ---- */}
+            <div className="set-sect">
+              <label className="set-lbl" htmlFor="selqari">Qari</label>
+              <select id="selqari" value={qari} onChange={(e) => { setQari(e.target.value); lsSet('qari', e.target.value); }}>
+                {QARIS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+              </select>
+            </div>
           </div>
         </div>
       </div>
@@ -611,9 +660,11 @@ export default function MushafReader({ quran, surahList, tafsir }) {
           </header>
           <div className="panel-body">
             <div className="bmsync">
-              {signedIn
-                ? `Disegerak merentas peranti — ${session.user.provider || 'oauth'}`
-                : 'Sign in untuk menyegerak bookmark merentas peranti'}
+              {!signedIn
+                ? 'Sign in untuk menyegerak bookmark merentas peranti'
+                : syncFailed
+                  ? 'Penyegerakan tidak tersedia — bookmark setempat sahaja'
+                  : `Disegerak merentas peranti — ${session.user.provider || 'oauth'}`}
             </div>
             {bookmarks.length === 0 ? (
               <div className="empty">(no bookmarks)</div>
