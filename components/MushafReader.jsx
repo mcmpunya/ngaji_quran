@@ -134,6 +134,40 @@ export default function MushafReader({ quran, surahList, tafsir }) {
     return () => { cancelled = true; };
   }, [syncKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ---------- font size: server value on sign-in, debounced push on change ----------
+  const pushFontRef = useRef(null);
+  useEffect(() => {
+    if (!syncKey) return; // guests: localStorage only
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/prefs');
+        if (res.ok) {
+          const data = await res.json();
+          // account has a remembered size -> adopt it (cross-device memory)
+          if (!cancelled && Number.isInteger(data.fontSize)) {
+            setFontsize(data.fontSize);
+            lsSet('fontsize', data.fontSize);
+          }
+        }
+      } catch {}
+    })();
+    return () => { cancelled = true; };
+  }, [syncKey]);
+
+  useEffect(() => {
+    if (!syncKey) return;
+    // debounce: only the last size within 1.2s of stepping hits the DB
+    clearTimeout(pushFontRef.current);
+    pushFontRef.current = setTimeout(() => {
+      fetch('/api/prefs', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ fontSize: fontsize }),
+      }).catch(() => {});
+    }, 1200);
+  }, [fontsize, syncKey]);
+
   const persistBookmark = async (action, surah, ayah) => {
     let list;
     if (signedIn) {
