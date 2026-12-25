@@ -1,0 +1,608 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { signIn, signOut, useSession } from 'next-auth/react';
+
+const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+const QARI_URLS = {
+  1: 'https://everyayah.com/data/AbdulSamad_64kbps_QuranExplorer.Com/',
+  2: 'https://everyayah.com/data/Abdurrahmaan_As-Sudais_192kbps/',
+  3: 'https://everyayah.com/data/Alafasy_128kbps/',
+  4: 'https://everyayah.com/data/warsh/warsh_yassin_al_jazaery_64kbps/',
+  5: 'https://everyayah.com/data/Abdullaah_3awwaad_Al-Juhaynee_128kbps/',
+};
+const QARIS = [
+  ['1', 'Abdul Basit Abdul Samad'],
+  ['2', 'Abdurrahmaan As-Sudais'],
+  ['3', 'Alafasy'],
+  ['4', 'Yassin Al Jazaery - warsh'],
+  ['5', 'Abdullaah Awaad Al-Juhaynee'],
+];
+const MAXFS = 100, MINFS = 10, STEP = 5;
+
+const pad3 = (n) => String(n).padStart(3, '0');
+const toArab = (n) => String(n).split('').map((d) => AR_DIGITS[+d]).join('');
+const escapeHtml = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtTerjemah = (t) =>
+  escapeHtml(t).replace(/(\[.*?\]|\(.*?\))/g, '<span class="text-secondary">$&</span>');
+
+export default function MushafReader({ quran, surahList, tafsir }) {
+  const BASMALAH = quran[0][0].text;
+  const ayatCount = useCallback((s) => Number(surahList.ayat_count[String(s)]), [surahList]);
+  const tafOf = useCallback((surah, ayah) => {
+    const t = tafsir[surah - 1];
+    for (let i = 0; i < t.length; i++) {
+      const v = t[i][String(ayah)];
+      if (v) return v;
+    }
+    return '';
+  }, [tafsir]);
+
+  // ---------- persisted settings ----------
+  const ls = (k, d) => {
+    try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; }
+  };
+  const lsSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch {} };
+
+  const [fontsize, setFontsize] = useState(15);
+  const [qari, setQari] = useState('3');
+  const [terjemah, setTerjemah] = useState(true);
+  const [nomborArab, setNomborArab] = useState(true);
+
+  // ---------- reader state ----------
+  const [hash, setHash] = useState('1_1');
+  const [surah, ayah] = useMemo(() => {
+    const p = hash.split('_').map(Number);
+    return p.length === 2 && p[0] >= 1 && p[0] <= 114 ? p : [1, 1];
+  }, [hash]);
+
+  const [goAyah, setGoAyah] = useState(null);   // {surah, ayah, scroll, after}
+  const [lineIdx, setLineIdx] = useState(0);
+  const [bandPos, setBandPos] = useState(null); // {top, height} relative to flow
+  const [tbar, setTbar] = useState(null);       // {ref, text}
+  const [toast, setToast] = useState('');
+  const [menu, setMenu] = useState(null);      // {x, y, surah, ayah}
+  const [bmOpen, setBmOpen] = useState(false);
+  const [setOpen, setSetOpen] = useState(false);
+  const [bookmarks, setBookmarks] = useState([]);
+
+  const flowRef = useRef(null);
+  const lineMapRef = useRef([]);
+  const audioRef = useRef(null);
+  const toastTimer = useRef(null);
+  const { data: session } = useSession();
+  const signedIn = !!session?.user;
+  const syncKey = session?.user?.bookmarkKey || null;
+
+  // ---------- init from storage ----------
+  useEffect(() => {
+    setFontsize(Number(ls('fontsize', 15)) || 15);
+    setQari(ls('qari', '3'));
+    setTerjemah(ls('enableTerjemah', '1') === '1');
+    setNomborArab(ls('nomborArab', '1') === '1');
+    const h = (location.hash || '').replace('#', '');
+    const p = h.split('_').map(Number);
+    if (p.length === 2 && p[0] >= 1 && p[0] <= 114 && p[1] >= 1 && p[1] <= Number(surahList.ayat_count[String(p[0])])) {
+      setHash(h);
+    } else {
+      history.replaceState(null, '', '#1_1');
+    }
+  }, [surahList]);
+
+  // ---------- bookmarks: local mirror, server sync when signed in ----------
+  const localBms = () => {
+    try { return JSON.parse(ls('bookmarks', '[]')) || []; } catch { return []; }
+  };
+  const setLocalBms = (list) => {
+    lsSet('bookmarks', JSON.stringify(list));
+    setBookmarks(list);
+  };
+
+  // load: signed-in -> server list merged over local; guest -> local
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (syncKey) {
+        try {
+          const res = await fetch('/api/bookmarks');
+          if (res.ok) {
+            const data = await res.json();
+            if (cancelled) return;
+            // merge local into server (first login carries local marks up)
+            const local = localBms();
+            const needsPush = local.some((b) => !data.bookmarks.some((x) => x.surah === b.surah && x.ayah === b.ayah));
+            if (needsPush) {
+              const up = await fetch('/api/bookmarks', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ action: 'merge', bookmarks: local }),
+              });
+              const merged = await up.json();
+              setBookmarks(merged.bookmarks || []);
+              setLocalBms(merged.bookmarks || []);
+            } else {
+              setBookmarks(data.bookmarks || []);
+              setLocalBms(data.bookmarks || []);
+            }
+            return;
+          }
+        } catch {}
+      }
+      if (!cancelled) setBookmarks(localBms());
+    })();
+    return () => { cancelled = true; };
+  }, [syncKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const persistBookmark = async (action, surah, ayah) => {
+    let list;
+    if (signedIn) {
+      const res = await fetch('/api/bookmarks', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ action, surah, ayah }),
+      });
+      if (!res.ok) { showToast('Sync failed — check connection'); return localBms(); }
+      const data = await res.json();
+      list = data.bookmarks || [];
+    } else {
+      const cur = localBms();
+      list = action === 'add'
+        ? cur.some((b) => b.surah === surah && b.ayah === ayah) ? cur : [...cur, { surah, ayah }]
+        : action === 'clear'
+          ? []
+          : cur.filter((b) => !(b.surah === surah && b.ayah === ayah));
+    }
+    setLocalBms(list);
+    return list;
+  };
+
+  const showToast = (msg) => {
+    setToast(msg);
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 1900);
+  };
+
+  // ---------- font ----------
+  useEffect(() => {
+    document.documentElement.style.setProperty('--fs', fontsize + 'px');
+    lsSet('fontsize', fontsize);
+  }, [fontsize]);
+
+  // ---------- translation bar visibility ----------
+  useEffect(() => {
+    document.body.classList.toggle('has-terj', terjemah);
+  }, [terjemah]);
+
+  // ---------- render markup ----------
+  const fmtVerse1 = (text) =>
+    text.indexOf(BASMALAH) === 0 ? text.slice(BASMALAH.length).trim() : text;
+
+  const flowHTML = useMemo(() => {
+    const q = quran[surah - 1];
+    const num = (n) => (nomborArab ? toArab(n) : n);
+    let html = '';
+    q.forEach((item) => {
+      const a = item.ayat;
+      const isV1 = a === 1 && surah !== 1 && surah !== 9;
+      const text = isV1 ? fmtVerse1(item.text) : item.text;
+      const words = text.split(' ').filter(Boolean);
+      html += `<span class="ayahgrp" data-ayah="${a}">`;
+      html += words.map((w) => `<span class="w">${escapeHtml(w)}</span>`).join(' ');
+      // tight join: single space before marker, no side padding
+      html += ` <span class="mark" data-sa="${surah}_${a}">۝${num(a)}</span>`;
+      html += '</span> ';
+    });
+    return html;
+  }, [quran, surah, nomborArab, BASMALAH]);
+
+  // ---------- line measurement ----------
+  const measure = useCallback(() => {
+    const flow = flowRef.current;
+    if (!flow) return;
+    const ftop = flow.getBoundingClientRect().top + window.scrollY;
+    const lh = parseFloat(getComputedStyle(flow).lineHeight) || fontsize * 2.05;
+    const lineMap = [];
+    let cur = null;
+    flow.querySelectorAll('.w, .mark').forEach((w) => {
+      const top = w.getBoundingClientRect().top + window.scrollY;
+      const q = Math.round((top - ftop) / (lh / 2)) / 2;
+      if (!cur || q - cur.q > 0.25) {
+        cur = { q, top, h: w.getBoundingClientRect().height, words: [], ayahs: [] };
+        lineMap.push(cur);
+      }
+      cur.words.push(w);
+      const g = w.closest('.ayahgrp');
+      if (g) cur.ayahs.push(Number(g.dataset.ayah));
+    });
+    lineMap.forEach((L, i) => {
+      L.i = i;
+      L.firstAyah = L.ayahs.length ? L.ayahs[0] : 0;
+    });
+    lineMapRef.current = lineMap;
+    return lineMap;
+  }, [fontsize]);
+
+  const lineIndexFirstOfAyah = useCallback((ayah) => {
+    const lm = lineMapRef.current;
+    for (let i = 0; i < lm.length; i++) if (lm[i].firstAyah === ayah) return i;
+    for (let j = 0; j < lm.length; j++) if (lm[j].ayahs.indexOf(ayah) >= 0) return j;
+    return -1;
+  }, []);
+
+  const setCursor = useCallback((idx, scroll) => {
+    const flow = flowRef.current;
+    const lm = lineMapRef.current;
+    if (!flow || idx < 0 || idx >= lm.length) return;
+    const L = lm[idx];
+    const ftop = flow.getBoundingClientRect().top + window.scrollY;
+    setLineIdx(idx);
+    setBandPos({ top: L.top - ftop - 2, height: L.h + 4 });
+    if (scroll) window.scrollTo({ top: Math.max(0, L.top - 140), behavior: 'smooth' });
+    // marker .done
+    flow.querySelectorAll('.mark').forEach((m) => {
+      const my = m.getBoundingClientRect().top + window.scrollY;
+      m.classList.toggle('done', my < L.top);
+    });
+    const a = L.firstAyah || ayah;
+    setTbar({ ref: `${surahList.Arabic_Language[String(surah)]} — ayat ${a}`, text: tafOf(surah, a) });
+    history.replaceState(null, '', `#${surah}_${a}`);
+  }, [surah, surahList, tafOf, ayah]);
+
+  // (re)measure after render / font / numeral change
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => requestAnimationFrame(() => {
+      const lm = measure();
+      if (!lm || !lm.length) return;
+      const idx = Math.max(0, Math.min(lineIdx, lm.length - 1));
+      setCursor(idx, false);
+    }));
+    return () => cancelAnimationFrame(raf);
+  }, [flowHTML, fontsize, measure, setCursor, lineIdx]);
+
+  // ---------- navigation ----------
+  const navigate = useCallback((s, a, scroll = true, after) => {
+    history.replaceState(null, '', `#${s}_${a}`);
+    setHash(`${s}_${a}`);
+    setGoAyah({ surah: s, ayah: a, scroll, after });
+  }, []);
+
+  useEffect(() => {
+    if (!goAyah) return;
+    const { surah: s, ayah: a, scroll, after } = goAyah;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      measure();
+      const idx = lineIndexFirstOfAyah(a);
+      if (idx >= 0) setCursor(idx, scroll);
+      if (after) after();
+      setGoAyah(null);
+    }));
+  }, [goAyah, measure, lineIndexFirstOfAyah, setCursor]);
+
+  // hashchange (back/forward)
+  useEffect(() => {
+    const onHash = () => {
+      const h = (location.hash || '').replace('#', '');
+      const p = h.split('_').map(Number);
+      if (p.length === 2 && p[0] >= 1 && p[0] <= 114 && p[1] >= 1 && p[1] <= ayatCount(p[0])) {
+        setHash(h);
+        setGoAyah({ surah: p[0], ayah: p[1], scroll: true });
+      }
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [ayatCount]);
+
+  const snapNext = () => {
+    const lm = lineMapRef.current;
+    if (!lm.length) return;
+    if (lineIdx < lm.length - 1) setCursor(lineIdx + 1, true);
+    else if (surah < 114) navigate(surah + 1, 1, true);
+  };
+  const snapPrev = () => {
+    const lm = lineMapRef.current;
+    if (!lm.length) return;
+    if (lineIdx > 0) setCursor(lineIdx - 1, true);
+    else if (surah > 1) {
+      const prev = surah - 1;
+      navigate(prev, ayatCount(prev), true, () => setCursor(lineMapRef.current.length - 1, false));
+    }
+  };
+
+  // ---------- audio ----------
+  const stopAudio = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current = null;
+    }
+    flowRef.current?.querySelectorAll('.ayahgrp.playing').forEach((g) => g.classList.remove('playing'));
+  };
+
+  const highlightAyah = useCallback((s, a) => {
+    const flow = flowRef.current;
+    flow?.querySelectorAll('.ayahgrp.playing').forEach((g) => g.classList.remove('playing'));
+    const g = flow?.querySelector(`.ayahgrp[data-ayah="${a}"]`);
+    if (g) g.classList.add('playing');
+    setTbar({ ref: `${surahList.Arabic_Language[String(s)]} — ayat ${a}`, text: tafOf(s, a) });
+  }, [surahList, tafOf]);
+
+  const playChain = useCallback((s, a) => {
+    if (a > ayatCount(s)) { stopAudio(); return; }
+    highlightAyah(s, a);
+    const url = `${QARI_URLS[qari]}${pad3(s)}${pad3(a)}.mp3`;
+    const audio = new Audio(url);
+    audioRef.current = audio;
+    audio.onended = () => playChain(s, a + 1);
+    audio.play().catch(() => showToast('Audio gagal dimuatkan — semak sambungan'));
+  }, [qari, ayatCount, highlightAyah]);
+
+  const reciteSurah = () => {
+    if (audioRef.current) { stopAudio(); return; }
+    playChain(surah, 1);
+  };
+
+  // ---------- bookmarks ----------
+  const addBookmark = async (s, a) => {
+    if (bookmarks.some((b) => b.surah === s && b.ayah === a)) { showToast('Bookmark already exists'); return; }
+    await persistBookmark('add', s, a);
+    showToast(`Bookmark Added: ${surahList.Arabic_Language[String(s)]} ${nomborArab ? toArab(a) : a}${signedIn ? ' ✓ synced' : ''}`);
+  };
+  const removeBookmark = async (i) => {
+    const b = bookmarks[i];
+    if (!b) return;
+    await persistBookmark('remove', b.surah, b.ayah);
+    showToast('Bookmark removed');
+  };
+  const clearAll = async () => {
+    await persistBookmark('clear');
+    showToast(signedIn ? 'All Bookmarks Cleared (server + local)' : 'All Bookmarks Cleared');
+  };
+  const exportBms = () => {
+    const data = { app: 'Jom Ngaji Quran', exported: new Date().toISOString(), bookmarks };
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    a.download = 'jomngaji-bookmarks.json';
+    a.click();
+    showToast('Bookmarks exported');
+  };
+
+  // ---------- keyboard ----------
+  useEffect(() => {
+    const onKey = (e) => {
+      const tag = (e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+      if (document.querySelector('.overlay.open')) return;
+      if (e.key === 'ArrowDown') { e.preventDefault(); snapNext(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); snapPrev(); }
+      else if (e.key === ']') { e.preventDefault(); navigate(surah, Math.min(ayah + 1, ayatCount(surah))); }
+      else if (e.key === '[') { e.preventDefault(); navigate(surah, Math.max(ayah - 1, 1)); }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); navigate(Math.min(surah + 1, 114), 1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); navigate(Math.max(surah - 1, 1), 1); }
+      else if (e.key === '+' || e.key === '=') { e.preventDefault(); setFontsize((f) => Math.min(f + STEP, MAXFS)); }
+      else if (e.key === '-' || e.key === '_') { e.preventDefault(); setFontsize((f) => Math.max(f - STEP, MINFS)); }
+      else if (e.key === 'Escape') setMenu(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  });
+
+  // ---------- resize remeasure ----------
+  useEffect(() => {
+    let t;
+    const onResize = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        measure();
+        setCursor(Math.min(lineIdx, lineMapRef.current.length - 1), false);
+      }, 150);
+    };
+    window.addEventListener('resize', onResize);
+    return () => { window.removeEventListener('resize', onResize); clearTimeout(t); };
+  }, [measure, setCursor, lineIdx]);
+
+  // ---------- flow clicks ----------
+  const onFlowClick = (e) => {
+    const mark = e.target.closest('.mark');
+    if (mark) {
+      const [s, a] = mark.dataset.sa.split('_').map(Number);
+      const r = mark.getBoundingClientRect();
+      setMenu({ x: Math.min(Math.max(8, r.left - 10), window.innerWidth - 170), y: r.bottom + 6, surah: s, ayah: a });
+      return;
+    }
+    const w = e.target.closest('.w');
+    if (w) {
+      const top = w.getBoundingClientRect().top + window.scrollY;
+      const lm = lineMapRef.current;
+      let best = -1, bestD = Infinity;
+      lm.forEach((L) => {
+        const d = Math.abs(L.top - top);
+        if (d < bestD) { bestD = d; best = L.i; }
+      });
+      if (best >= 0) setCursor(best, false);
+    }
+  };
+
+  // close verse menu on outside click
+  useEffect(() => {
+    const onDoc = (e) => {
+      if (!e.target.closest('.mark') && !e.target.closest('.vmenu')) setMenu(null);
+    };
+    document.addEventListener('click', onDoc);
+    return () => document.removeEventListener('click', onDoc);
+  }, []);
+
+  // ---------- derived render bits ----------
+  const surahName = surahList.Arabic_Language[String(surah)];
+  const surahEng = surahList.English_Translation[String(surah)] || '';
+  const num = (n) => (nomborArab ? toArab(n) : n);
+
+  const IconBtn = ({ title, label, onClick, children, className = '' }) => (
+    <button className={`btn ${className}`} type="button" title={title} aria-label={label} onClick={onClick}>
+      {children}
+    </button>
+  );
+
+  return (
+    <div className="container">
+      <nav className="nav" aria-label="Kawalan utama">
+        <select
+          aria-label="Pilih surah"
+          value={String(surah)}
+          onChange={(e) => navigate(Number(e.target.value), 1)}
+        >
+          {Array.from({ length: 114 }, (_, i) => i + 1).map((k) => (
+            <option key={k} value={k}>{k}. {surahList.Arabic_Language[String(k)]}</option>
+          ))}
+        </select>
+
+        <IconBtn title="Besarkan font ( + )" label="Besarkan font" onClick={() => setFontsize((f) => Math.min(f + STEP, MAXFS))}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <text x="3" y="17" fontSize="15" fontWeight="700" fill="currentColor" stroke="none">A</text>
+            <path d="M16 5v8M12 9h8" />
+          </svg>
+        </IconBtn>
+        <IconBtn title="Kecilkan font ( − )" label="Kecilkan font" onClick={() => setFontsize((f) => Math.max(f - STEP, MINFS))}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <text x="3" y="17" fontSize="15" fontWeight="700" fill="currentColor" stroke="none">A</text>
+            <path d="M12 9h8" />
+          </svg>
+        </IconBtn>
+        <span className="fsreadout">{fontsize}px</span>
+
+        <IconBtn title="Bookmarks" label="Bookmarks" onClick={() => setBmOpen(true)}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+            <path d="M6 3h12v18l-6-4-6 4z" />
+          </svg>
+        </IconBtn>
+        <IconBtn title="Settings" label="Settings" onClick={() => setSetOpen(true)}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" />
+          </svg>
+        </IconBtn>
+        <IconBtn title="Baca surah / Recite surah" label="Baca surah" onClick={reciteSurah}>
+          <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+        </IconBtn>
+
+        <div className="authzone">
+          {signedIn ? (
+            <>
+              {session.user.image && <img className="avatar" src={session.user.image} alt="" />}
+              <span className="who">{session.user.name || session.user.email}</span>
+              <button className="btn" type="button" onClick={() => signOut()}>Keluar</button>
+            </>
+          ) : (
+            <>
+              <button className="btn" type="button" onClick={() => signIn('google')}>Google</button>
+              <button className="btn" type="button" onClick={() => signIn('github')}>GitHub</button>
+            </>
+          )}
+        </div>
+      </nav>
+
+      <main>
+        <section className="surahhead">
+          <div className="ornum"><span>{num(surah)}</span></div>
+          <h1 className="sname">{surahName}</h1>
+          <div className="smeta">{surahEng} · {ayatCount(surah)} ayat</div>
+        </section>
+        {surah !== 1 && surah !== 9 && <div className="basmalah">{BASMALAH}</div>}
+        <div
+          className="qurantext"
+          ref={flowRef}
+          onClick={onFlowClick}
+          dangerouslySetInnerHTML={{
+            __html:
+              `<div class="band${bandPos ? '' : ' hidden'}" style="${bandPos ? `top:${bandPos.top}px;height:${bandPos.height}px` : ''}"></div>` +
+              flowHTML,
+          }}
+        />
+      </main>
+
+      <footer className="page">
+        <div className="kbd">↑ / ↓ line · [ / ] ayah · ← / → surah · + / − font</div>
+        <div>source <a href="https://tanzil.net" target="_blank" rel="noopener">tanzil.net</a> v1.2.2</div>
+      </footer>
+
+      {/* translation bar */}
+      <div className="tbar" aria-live="polite">
+        <div className="tref">{tbar?.ref}</div>
+        <div className="ttext" dangerouslySetInnerHTML={{ __html: tbar?.text ? fmtTerjemah(tbar.text) : '' }} />
+      </div>
+
+      {/* verse menu */}
+      {menu && (
+        <div className="vmenu" style={{ left: menu.x, top: menu.y }} role="menu">
+          <a role="menuitem" onClick={() => { addBookmark(menu.surah, menu.ayah); setMenu(null); }}>🔖 Add Bookmark</a>
+          <a role="menuitem" onClick={() => { const { surah: s, ayah: a } = menu; setMenu(null); stopAudio(); playChain(s, a); }}>▶ Recite Ayat</a>
+        </div>
+      )}
+
+      {/* settings modal */}
+      <div className={`overlay${setOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Settings"
+        onClick={(e) => { if (e.target.classList.contains('overlay')) setSetOpen(false); }}>
+        <div className="panel">
+          <header>
+            <span className="title">Settings</span>
+            <button className="xbtn" type="button" onClick={() => setSetOpen(false)}>&times;</button>
+          </header>
+          <div className="panel-body">
+            <div className="form-check">
+              <input id="cbTerj" type="checkbox" checked={terjemah} onChange={(e) => { setTerjemah(e.target.checked); lsSet('enableTerjemah', e.target.checked ? '1' : '0'); }} />
+              <label htmlFor="cbTerj">Terjemahan</label>
+            </div>
+            <div className="form-check">
+              <input id="cbArab" type="checkbox" checked={nomborArab} onChange={(e) => { setNomborArab(e.target.checked); lsSet('nomborArab', e.target.checked ? '1' : '0'); }} />
+              <label htmlFor="cbArab">Nombor Ayat Arab</label>
+            </div>
+            <label className="h5" htmlFor="selqari">Qari</label>
+            <select id="selqari" value={qari} onChange={(e) => { setQari(e.target.value); lsSet('qari', e.target.value); }}>
+              {QARIS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* bookmarks modal */}
+      <div className={`overlay${bmOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Bookmarks"
+        onClick={(e) => { if (e.target.classList.contains('overlay')) setBmOpen(false); }}>
+        <div className="panel">
+          <header>
+            <button className="btn-danger" type="button" onClick={clearAll}>Delete All</button>
+            <span className="title">Bookmarks</span>
+            <button className="xbtn" type="button" onClick={() => setBmOpen(false)}>&times;</button>
+          </header>
+          <div className="panel-body">
+            <div className="bmsync">
+              {signedIn
+                ? `Disegerak merentas peranti — ${session.user.provider || 'oauth'}`
+                : 'Sign in untuk menyegerak bookmark merentas peranti'}
+            </div>
+            {bookmarks.length === 0 ? (
+              <div className="empty">(no bookmarks)</div>
+            ) : (
+              <ul className="bmlist">
+                {bookmarks.map((b, i) => (
+                  <li key={`${b.surah}_${b.ayah}`}>
+                    <a href="#" className="bm-del" onClick={(e) => { e.preventDefault(); removeBookmark(i); }}>✕</a>
+                    <a href="#" onClick={(e) => { e.preventDefault(); setBmOpen(false); navigate(b.surah, b.ayah); }}>
+                      {surahList.Arabic_Language[String(b.surah)]} - {num(b.ayah)}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <footer>
+            <button className="btn-sub" type="button" onClick={exportBms}>Export</button>
+          </footer>
+        </div>
+      </div>
+
+      <div className={`toast${toast ? ' show' : ''}`} role="status">{toast}</div>
+    </div>
+  );
+}
