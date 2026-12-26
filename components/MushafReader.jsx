@@ -49,6 +49,8 @@ export default function MushafReader({ quran, surahList, tafsir }) {
   const [qari, setQari] = useState('3');
   const [terjemah, setTerjemah] = useState(true);
   const [nomborArab, setNomborArab] = useState(true);
+  const [tema, setTema] = useState('cerah'); // 'cerah' | 'gelap'
+  const [installEvt, setInstallEvt] = useState(null); // PWA beforeinstallprompt
 
   // ---------- reader state ----------
   const [hash, setHash] = useState('1_1');
@@ -61,6 +63,7 @@ export default function MushafReader({ quran, surahList, tafsir }) {
   const [lineIdx, setLineIdx] = useState(0);
   const [bandPos, setBandPos] = useState(null); // {top, height} relative to flow
   const [tbar, setTbar] = useState(null);       // {ref, text}
+  const [playingAyah, setPlayingAyah] = useState(null); // {surah, ayah} currently recited
   const [toast, setToast] = useState('');
   const [menu, setMenu] = useState(null);      // {x, y, surah, ayah}
   const [bmOpen, setBmOpen] = useState(false);
@@ -82,6 +85,9 @@ export default function MushafReader({ quran, surahList, tafsir }) {
     setQari(ls('qari', '3'));
     setTerjemah(ls('enableTerjemah', '1') === '1');
     setNomborArab(ls('nomborArab', '1') === '1');
+    const t = ls('tema', 'cerah') === 'gelap' ? 'gelap' : 'cerah';
+    setTema(t);
+    document.documentElement.setAttribute('data-theme', t);
     const h = (location.hash || '').replace('#', '');
     const p = h.split('_').map(Number);
     if (p.length === 2 && p[0] >= 1 && p[0] <= 114 && p[1] >= 1 && p[1] <= Number(surahList.ayat_count[String(p[0])])) {
@@ -90,6 +96,31 @@ export default function MushafReader({ quran, surahList, tafsir }) {
       history.replaceState(null, '', '#1_1');
     }
   }, [surahList]);
+
+  const applyTema = (t) => {
+    setTema(t);
+    lsSet('tema', t);
+    document.documentElement.setAttribute('data-theme', t);
+  };
+
+  // ---------- PWA: capture install prompt for the Settings button ----------
+  useEffect(() => {
+    const onPrompt = (e) => {
+      e.preventDefault();
+      setInstallEvt(e);
+    };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+  const [installed, setInstalled] = useState(false);
+  useEffect(() => {
+    const standalone = window.matchMedia?.('(display-mode: standalone)')?.matches
+      || navigator.standalone === true;
+    setInstalled(Boolean(standalone));
+    const onInstalled = () => { setInstalled(true); setInstallEvt(null); };
+    window.addEventListener('appinstalled', onInstalled);
+    return () => window.removeEventListener('appinstalled', onInstalled);
+  }, []);
 
   // ---------- bookmarks: local mirror, server sync when signed in ----------
   const localBms = () => {
@@ -242,14 +273,17 @@ export default function MushafReader({ quran, surahList, tafsir }) {
       const isV1 = a === 1 && surah !== 1 && surah !== 9;
       const text = isV1 ? fmtVerse1(item.text) : item.text;
       const words = text.split(' ').filter(Boolean);
-      html += `<span class="ayahgrp" data-ayah="${a}">`;
+      // playing class is rendered INTO the html so audio highlight survives
+      // any re-render — DOM-added classes were lost to innerHTML replacement
+      const cls = playingAyah && playingAyah.surah === surah && playingAyah.ayah === a ? ' playing' : '';
+      html += `<span class="ayahgrp${cls}" data-ayah="${a}">`;
       html += words.map((w) => `<span class="w">${escapeHtml(w)}</span>`).join(' ');
       // tight join: single space before marker, no side padding
       html += ` <span class="mark" data-sa="${surah}_${a}">۝${num(a)}</span>`;
       html += '</span> ';
     });
     return html;
-  }, [quran, surah, nomborArab, BASMALAH]);
+  }, [quran, surah, nomborArab, playingAyah, BASMALAH]);
 
   // ---------- line measurement ----------
   const measure = useCallback(() => {
@@ -319,6 +353,9 @@ export default function MushafReader({ quran, surahList, tafsir }) {
   const navigate = useCallback((s, a, scroll = true, after) => {
     history.replaceState(null, '', `#${s}_${a}`);
     setHash(`${s}_${a}`);
+    // stale highlight from a previous surah shouldn't survive navigation
+    // (audio playing across surahs re-highlights via playChain)
+    setPlayingAyah((prev) => (prev && prev.surah === s ? prev : null));
     setGoAyah({ surah: s, ayah: a, scroll, after });
   }, []);
 
@@ -371,16 +408,22 @@ export default function MushafReader({ quran, surahList, tafsir }) {
       audioRef.current.onended = null;
       audioRef.current = null;
     }
-    flowRef.current?.querySelectorAll('.ayahgrp.playing').forEach((g) => g.classList.remove('playing'));
+    setPlayingAyah(null);
   };
 
   const highlightAyah = useCallback((s, a) => {
-    const flow = flowRef.current;
-    flow?.querySelectorAll('.ayahgrp.playing').forEach((g) => g.classList.remove('playing'));
-    const g = flow?.querySelector(`.ayahgrp[data-ayah="${a}"]`);
-    if (g) g.classList.add('playing');
+    // highlight is REACT STATE (rendered into flowHTML): re-renders can't lose it
+    setPlayingAyah({ surah: s, ayah: a });
     setTbar({ ref: `${surahList.Arabic_Language[String(s)]} — ayat ${a}`, text: tafOf(s, a) });
-  }, [surahList, tafOf]);
+    // follow the recitation: keep the playing ayah comfortably on screen
+    requestAnimationFrame(() => {
+      const g = flowRef.current?.querySelector(`.ayahgrp[data-ayah="${a}"]`);
+      if (g && s === surah) {
+        const top = g.getBoundingClientRect().top + window.scrollY;
+        window.scrollTo({ top: Math.max(0, top - window.innerHeight * 0.3), behavior: 'smooth' });
+      }
+    });
+  }, [surah, surahList, tafOf]);
 
   const playChain = useCallback((s, a) => {
     if (a > ayatCount(s)) { stopAudio(); return; }
@@ -549,16 +592,13 @@ export default function MushafReader({ quran, surahList, tafsir }) {
           <div className="smeta">{surahEng} · {ayatCount(surah)} ayat</div>
         </section>
         {surah !== 1 && surah !== 9 && <div className="basmalah">{BASMALAH}</div>}
-        <div
-          className="qurantext"
-          ref={flowRef}
-          onClick={onFlowClick}
-          dangerouslySetInnerHTML={{
-            __html:
-              `<div class="band${bandPos ? '' : ' hidden'}" style="${bandPos ? `top:${bandPos.top}px;height:${bandPos.height}px` : ''}"></div>` +
-              flowHTML,
-          }}
-        />
+        {/* band rendered as a separate child so the mushaf HTML (and any
+            .playing classes the audio chain adds) is NEVER rewritten on cursor
+            or band moves */}
+        <div className="qurantext" ref={flowRef} onClick={onFlowClick}>
+          <div className={`band${bandPos ? '' : ' hidden'}`} style={bandPos ? { top: bandPos.top, height: bandPos.height } : undefined} />
+          <div className="flow" dangerouslySetInnerHTML={{ __html: flowHTML }} />
+        </div>
       </main>
 
       <footer className="page">
@@ -638,12 +678,56 @@ export default function MushafReader({ quran, surahList, tafsir }) {
               </div>
             </div>
 
+            {/* ---- tema ---- */}
+            <div className="set-sect">
+              <div className="set-lbl">Tema</div>
+              <div className="seg" role="radiogroup" aria-label="Tema">
+                <button type="button" className={tema === 'cerah' ? 'on' : ''} aria-pressed={tema === 'cerah'} onClick={() => applyTema('cerah')}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+                  </svg>
+                  Cerah
+                </button>
+                <button type="button" className={tema === 'gelap' ? 'on' : ''} aria-pressed={tema === 'gelap'} onClick={() => applyTema('gelap')}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
+                  </svg>
+                  Gelap
+                </button>
+              </div>
+            </div>
+
             {/* ---- qari ---- */}
             <div className="set-sect">
               <label className="set-lbl" htmlFor="selqari">Qari</label>
               <select id="selqari" value={qari} onChange={(e) => { setQari(e.target.value); lsSet('qari', e.target.value); }}>
                 {QARIS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
               </select>
+            </div>
+
+            {/* ---- app / PWA ---- */}
+            <div className="set-sect">
+              <div className="set-lbl">Aplikasi</div>
+              {installEvt ? (
+                <div className="install-row">
+                  <button
+                    className="btn-sub"
+                    type="button"
+                    onClick={async () => {
+                      installEvt.prompt();
+                      const { outcome } = await installEvt.userChoice;
+                      if (outcome === 'accepted') showToast('Aplikasi dipasang ke skrin utama');
+                      setInstallEvt(null);
+                    }}
+                  >
+                    ⤓ Pasang App (PWA)
+                  </button>
+                </div>
+              ) : (
+                <div className="pwa-note">
+                  {installed ? 'App dipasang — berjalan secara standalone' : 'Tambah ke skrin utama melalui menu pelayar (Add to Home Screen) untuk mod offline'}
+                </div>
+              )}
             </div>
           </div>
         </div>

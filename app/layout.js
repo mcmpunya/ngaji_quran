@@ -12,8 +12,11 @@ export const metadata = {
     title: 'Ngaji',
   },
   icons: {
-    icon: '/icons/icon-192.png',
-    apple: '/icons/icon-192.png',
+    icon: [
+      { url: '/icons/favicon.ico', sizes: '48x48' },
+      { url: '/icons/logo.svg', type: 'image/svg+xml' },
+    ],
+    apple: '/icons/icon-180.png',
   },
 };
 
@@ -24,9 +27,15 @@ export const viewport = {
   themeColor: '#0dcaf0',
 };
 
+// apply saved theme before first paint — no white flash when Gelap is set
+const THEME_INIT = `(function(){try{var t=localStorage.getItem('tema');if(t!=='gelap')t='cerah';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();`;
+
 export default function RootLayout({ children }) {
   return (
     <html lang="ms" dir="rtl">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT }} />
+      </head>
       <body>
         <Providers>{children}</Providers>
         <SWRegister />

@@ -1,10 +1,12 @@
 /* Jom Ngaji Quran service worker — offline-first caching */
-const CACHE = 'jomngaji-v2';
+const CACHE = 'jomngaji-v3';
 const CORE = [
   '/', '/manifest.json',
   '/data/quran.json', '/data/surah.json', '/data/taf.json',
   '/fonts/amiri-quran.woff2',
+  '/icons/logo.svg', '/icons/favicon.ico',
   '/icons/icon-192.png', '/icons/icon-512.png',
+  '/icons/icon-maskable-192.png', '/icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (e) => {
