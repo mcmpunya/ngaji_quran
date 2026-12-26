@@ -146,13 +146,6 @@ body, .nav, .panel, .tbar, .vmenu { transition: background-color 0.25s ease, col
 }
 .ayahgrp.playing .mark { color: var(--accent); background: var(--mark-playing-bg); border-radius: 6px; }
 
-.band {
-  position: absolute; left: -10px; right: -10px; z-index: 0; pointer-events: none;
-  background: var(--band-fill); border-block: 1px solid var(--band-line);
-  border-radius: 10px; transition: top 0.16s ease, height 0.16s ease;
-}
-.band.hidden { display: none; }
-
 /* ---------- translation bar ---------- */
 .tbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 90;
@@ -264,6 +257,40 @@ body.has-terj .tbar { display: block; }
 }
 .vmenu a { display: block; padding: 10px 14px; color: var(--text); text-decoration: none; font-size: 14px; white-space: nowrap; }
 .vmenu a:hover { background: var(--bg-soft); color: var(--brand-strong); }
+
+/* ---------- word popup (kata perkata) ---------- */
+.wordpop {
+  position: fixed; z-index: 300; width: min(300px, calc(100vw - 16px));
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow-menu); padding: 12px 14px 11px; direction: ltr;
+  max-height: 62vh; overflow: auto;
+}
+.wordpop .wp-ar {
+  font-family: 'Amiri Quran', serif; font-size: calc(var(--fs) + 4px);
+  color: var(--accent); text-align: right; margin-bottom: 4px;
+}
+.wordpop .wp-tr { font-size: 12.5px; color: var(--text-soft); font-style: italic; margin-bottom: 7px; }
+.wordpop .wp-ms { font-size: 15px; font-weight: 600; color: var(--brand-strong); margin-bottom: 5px; }
+.wordpop .wp-en { font-size: 12.5px; color: var(--text-soft); margin-bottom: 8px; }
+.wordpop .wp-lbl {
+  display: inline-block; font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--text-soft); background: var(--bg-soft);
+  border-radius: 4px; padding: 1px 6px; margin-right: 8px; vertical-align: 1px;
+}
+.wordpop .wp-ms, .wordpop .wp-en { display: flex; align-items: baseline; }
+.wordpop .wp-ms .wp-lbl, .wordpop .wp-en .wp-lbl { flex: none; }
+.wordpop .wp-ayah {
+  border-top: 1px solid var(--border); padding-top: 7px;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.wordpop .wp-ref { font-size: 11px; color: var(--text-soft); }
+.wordpop .wp-text { font-size: 13px; color: var(--text); line-height: 1.55; }
+.wordpop .wp-x {
+  position: absolute; top: 4px; left: 6px; border: 0; background: none;
+  font-size: 17px; line-height: 1; cursor: pointer; color: var(--text-soft);
+  min-width: 30px; min-height: 30px;
+}
+.wordpop .wp-x:hover { color: var(--text); }
 
 /* ---------- toast ---------- */
 .toast {

@@ -9,6 +9,13 @@ export default function Home() {
   const quran = read('quran.json');
   const surahList = read('surah.json');
   const tafsir = read('taf.json');
+  let wbwData = null;
+  try {
+    // kata-perkata data is large (~4MB); shipped but optional in the UI
+    wbwData = read('wbw.json');
+  } catch {
+    wbwData = null;
+  }
 
-  return <MushafReader quran={quran} surahList={surahList} tafsir={tafsir} />;
+  return <MushafReader quran={quran} surahList={surahList} tafsir={tafsir} wbw={wbwData} />;
 }

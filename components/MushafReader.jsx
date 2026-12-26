@@ -27,7 +27,7 @@ const escapeHtml = (s) =>
 const fmtTerjemah = (t) =>
   escapeHtml(t).replace(/(\[.*?\]|\(.*?\))/g, '<span class="text-secondary">$&</span>');
 
-export default function MushafReader({ quran, surahList, tafsir }) {
+export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   const BASMALAH = quran[0][0].text;
   const ayatCount = useCallback((s) => Number(surahList.ayat_count[String(s)]), [surahList]);
   const tafOf = useCallback((surah, ayah) => {
@@ -61,11 +61,11 @@ export default function MushafReader({ quran, surahList, tafsir }) {
 
   const [goAyah, setGoAyah] = useState(null);   // {surah, ayah, scroll, after}
   const [lineIdx, setLineIdx] = useState(0);
-  const [bandPos, setBandPos] = useState(null); // {top, height} relative to flow
   const [tbar, setTbar] = useState(null);       // {ref, text}
   const [playingAyah, setPlayingAyah] = useState(null); // {surah, ayah} currently recited
   const [toast, setToast] = useState('');
   const [menu, setMenu] = useState(null);      // {x, y, surah, ayah}
+  const [wordPop, setWordPop] = useState(null); // {x, y, word, translit, ms, en, ref, ayahText}
   const [bmOpen, setBmOpen] = useState(false);
   const [setOpen, setSetOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState([]);
@@ -74,6 +74,7 @@ export default function MushafReader({ quran, surahList, tafsir }) {
   const flowRef = useRef(null);
   const lineMapRef = useRef([]);
   const audioRef = useRef(null);
+  const playingRef = useRef(null); // mirror of playingAyah for stale closures
   const toastTimer = useRef(null);
   const { data: session } = useSession();
   const signedIn = !!session?.user;
@@ -272,12 +273,19 @@ export default function MushafReader({ quran, surahList, tafsir }) {
       const a = item.ayat;
       const isV1 = a === 1 && surah !== 1 && surah !== 9;
       const text = isV1 ? fmtVerse1(item.text) : item.text;
+      // one .w per rendered token; data-i is its index in the kept-token
+      // stream == index in the kata-perkata (wbw) data for this ayah
       const words = text.split(' ').filter(Boolean);
+      let wi = -1;
+      const spans = words.map((w) => {
+        wi += 1;
+        return `<span class="w" data-i="${wi}">${escapeHtml(w)}</span>`;
+      });
       // playing class is rendered INTO the html so audio highlight survives
       // any re-render — DOM-added classes were lost to innerHTML replacement
       const cls = playingAyah && playingAyah.surah === surah && playingAyah.ayah === a ? ' playing' : '';
       html += `<span class="ayahgrp${cls}" data-ayah="${a}">`;
-      html += words.map((w) => `<span class="w">${escapeHtml(w)}</span>`).join(' ');
+      html += spans.join(' ');
       // tight join: single space before marker, no side padding
       html += ` <span class="mark" data-sa="${surah}_${a}">۝${num(a)}</span>`;
       html += '</span> ';
@@ -320,13 +328,13 @@ export default function MushafReader({ quran, surahList, tafsir }) {
   }, []);
 
   const setCursor = useCallback((idx, scroll) => {
+    // NO band: the highlight exists ONLY while reciting (.ayahgrp.playing
+    // in flowHTML). setCursor just syncs tbar/hash/marks/scroll position.
+    if (audioRef.current) return;
     const flow = flowRef.current;
     const lm = lineMapRef.current;
     if (!flow || idx < 0 || idx >= lm.length) return;
     const L = lm[idx];
-    const ftop = flow.getBoundingClientRect().top + window.scrollY;
-    setLineIdx(idx);
-    setBandPos({ top: L.top - ftop - 2, height: L.h + 4 });
     if (scroll) window.scrollTo({ top: Math.max(0, L.top - 140), behavior: 'smooth' });
     // marker .done
     flow.querySelectorAll('.mark').forEach((m) => {
@@ -353,9 +361,16 @@ export default function MushafReader({ quran, surahList, tafsir }) {
   const navigate = useCallback((s, a, scroll = true, after) => {
     history.replaceState(null, '', `#${s}_${a}`);
     setHash(`${s}_${a}`);
-    // stale highlight from a previous surah shouldn't survive navigation
-    // (audio playing across surahs re-highlights via playChain)
-    setPlayingAyah((prev) => (prev && prev.surah === s ? prev : null));
+    // navigating away (selector, ←/→, bookmarks) stops the recitation —
+    // never leave audio playing on a surah you can no longer see.
+    // refs only (no stale closures); band re-shows via setCursor below.
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.onended = null;
+      audioRef.current = null;
+    }
+    playingRef.current = null;
+    setPlayingAyah(null);
     setGoAyah({ surah: s, ayah: a, scroll, after });
   }, []);
 
@@ -385,20 +400,21 @@ export default function MushafReader({ quran, surahList, tafsir }) {
     return () => window.removeEventListener('hashchange', onHash);
   }, [ayatCount]);
 
-  const snapNext = () => {
+  // ↑/↓ scroll one mushaf line WITHOUT moving or showing the highlight band:
+  // the cursor band follows only word taps, [/] ayah jumps and audio-end —
+  // arrow keys are pure line scrolling (like PageUp/Down over the mushaf)
+  const scrollLine = (dir) => {
     const lm = lineMapRef.current;
     if (!lm.length) return;
-    if (lineIdx < lm.length - 1) setCursor(lineIdx + 1, true);
-    else if (surah < 114) navigate(surah + 1, 1, true);
-  };
-  const snapPrev = () => {
-    const lm = lineMapRef.current;
-    if (!lm.length) return;
-    if (lineIdx > 0) setCursor(lineIdx - 1, true);
-    else if (surah > 1) {
-      const prev = surah - 1;
-      navigate(prev, ayatCount(prev), true, () => setCursor(lineMapRef.current.length - 1, false));
+    // line currently at the top of the viewport (or the last one above it)
+    const y = window.scrollY + 140;
+    let i = 0;
+    for (let j = 0; j < lm.length; j++) {
+      if (lm[j].top <= y) i = j;
+      else break;
     }
+    const n = Math.max(0, Math.min(i + dir, lm.length - 1));
+    window.scrollTo({ top: Math.max(0, lm[n].top - 140), behavior: 'smooth' });
   };
 
   // ---------- audio ----------
@@ -408,11 +424,21 @@ export default function MushafReader({ quran, surahList, tafsir }) {
       audioRef.current.onended = null;
       audioRef.current = null;
     }
-    setPlayingAyah(null);
+    const pv = playingRef.current;
+    if (pv) {
+      playingRef.current = null;
+      setPlayingAyah(null);
+      // recitation ends: bring the cursor band back to where it stopped
+      if (pv.surah === surah) {
+        const idx = lineIndexFirstOfAyah(pv.ayah);
+        if (idx >= 0) setCursor(idx, false);
+      }
+    }
   };
 
   const highlightAyah = useCallback((s, a) => {
     // highlight is REACT STATE (rendered into flowHTML): re-renders can't lose it
+    playingRef.current = { surah: s, ayah: a };
     setPlayingAyah({ surah: s, ayah: a });
     setTbar({ ref: `${surahList.Arabic_Language[String(s)]} — ayat ${a}`, text: tafOf(s, a) });
     // follow the recitation: keep the playing ayah comfortably on screen
@@ -471,10 +497,10 @@ export default function MushafReader({ quran, surahList, tafsir }) {
       const tag = (e.target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
       if (document.querySelector('.overlay.open')) return;
-      if (e.key === 'ArrowDown') { e.preventDefault(); snapNext(); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); snapPrev(); }
-      else if (e.key === ']') { e.preventDefault(); navigate(surah, Math.min(ayah + 1, ayatCount(surah))); }
-      else if (e.key === '[') { e.preventDefault(); navigate(surah, Math.max(ayah - 1, 1)); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); if (!audioRef.current) scrollLine(1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (!audioRef.current) scrollLine(-1); }
+      else if (e.key === ']') { e.preventDefault(); if (!audioRef.current) navigate(surah, Math.min(ayah + 1, ayatCount(surah))); }
+      else if (e.key === '[') { e.preventDefault(); if (!audioRef.current) navigate(surah, Math.max(ayah - 1, 1)); }
       else if (e.key === 'ArrowRight') { e.preventDefault(); navigate(Math.min(surah + 1, 114), 1); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); navigate(Math.max(surah - 1, 1), 1); }
       else if (e.key === '+' || e.key === '=') { e.preventDefault(); setFontsize((f) => Math.min(f + STEP, MAXFS)); }
@@ -499,6 +525,29 @@ export default function MushafReader({ quran, surahList, tafsir }) {
     return () => { window.removeEventListener('resize', onResize); clearTimeout(t); };
   }, [measure, setCursor, lineIdx]);
 
+  // close the word popup on ANY outside click (word, mark, nav, page background
+  // — anywhere but inside the popup itself) / Escape / scroll; a right-click on
+  // another word simply replaces it with that word's popup
+  useEffect(() => {
+    if (!wordPop) return;
+    const onDoc = (e) => {
+      if (!e.target.closest('.wordpop')) setWordPop(null);
+    };
+    const onKey = (e) => { if (e.key === 'Escape') setWordPop(null); };
+    const onScroll = () => setWordPop(null);
+    document.addEventListener('click', onDoc);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('click', onDoc);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [wordPop]);
+
+  // a stale word popup must never survive a surah/ayah change
+  useEffect(() => { setWordPop(null); }, [surah, ayah]);
+
   // ---------- flow clicks ----------
   const onFlowClick = (e) => {
     const mark = e.target.closest('.mark');
@@ -519,6 +568,37 @@ export default function MushafReader({ quran, surahList, tafsir }) {
       });
       if (best >= 0) setCursor(best, false);
     }
+  };
+
+  // ---------- word-by-word translation (kata perkata) ----------
+  // right-click a word -> popup with the word, transliteration, Malay gloss
+  // (converted from Indonesian quranwbw data) + full Basmeih ayah below
+  const onFlowContextMenu = (e) => {
+    const w = e.target.closest('.w');
+    if (!w) return;
+    e.preventDefault();
+    const grp = w.closest('.ayahgrp');
+    if (!grp) return;
+    const a = Number(grp.dataset.ayah);
+    const i = Number(w.dataset.i);
+    const entry = wbw && wbw[String(surah)] && wbw[String(surah)][String(a)]
+      ? wbw[String(surah)][String(a)][i] : null;
+    const r = w.getBoundingClientRect();
+    const popW = 300;
+    const popH = 210;
+    let x = Math.min(Math.max(8, r.left + r.width / 2 - popW / 2), window.innerWidth - popW - 8);
+    if (x < 8) x = 8;
+    let y = r.bottom + 8;
+    if (y + popH > window.innerHeight) y = Math.max(8, r.top - popH - 8);
+    setWordPop({
+      x, y,
+      word: w.textContent,
+      translit: entry && entry.t ? entry.t : '',
+      ms: entry && entry.m ? entry.m : '',
+      en: entry && entry.e ? entry.e : '',
+      ref: `${surahList.Arabic_Language[String(surah)]} — ayat ${a}`,
+      ayahText: tafOf(surah, a),
+    });
   };
 
   // close verse menu on outside click
@@ -578,10 +658,10 @@ export default function MushafReader({ quran, surahList, tafsir }) {
             <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" />
           </svg>
         </IconBtn>
-        <IconBtn title="Baca surah / Recite surah" label="Baca surah" onClick={reciteSurah}>
-          <svg viewBox="0 0 24 24" fill="currentColor" stroke="none">
-            <path d="M8 5v14l11-7z" />
-          </svg>
+        <IconBtn title={playingAyah ? 'Henti bacaan / Stop recitation' : 'Baca surah / Recite surah'} label={playingAyah ? 'Henti bacaan' : 'Baca surah'} onClick={reciteSurah}>
+          {playingAyah
+            ? <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
+            : <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5v14l11-7z" /></svg>}
         </IconBtn>
 
       </nav>
@@ -592,17 +672,15 @@ export default function MushafReader({ quran, surahList, tafsir }) {
           <div className="smeta">{surahEng} · {ayatCount(surah)} ayat</div>
         </section>
         {surah !== 1 && surah !== 9 && <div className="basmalah">{BASMALAH}</div>}
-        {/* band rendered as a separate child so the mushaf HTML (and any
-            .playing classes the audio chain adds) is NEVER rewritten on cursor
-            or band moves */}
-        <div className="qurantext" ref={flowRef} onClick={onFlowClick}>
-          <div className={`band${bandPos ? '' : ' hidden'}`} style={bandPos ? { top: bandPos.top, height: bandPos.height } : undefined} />
+        {/* no cursor band: the ONLY highlight is the playing-ayah highlight
+            rendered into flowHTML by the audio chain (.ayahgrp.playing) */}
+        <div className="qurantext" ref={flowRef} onClick={onFlowClick} onContextMenu={onFlowContextMenu}>
           <div className="flow" dangerouslySetInnerHTML={{ __html: flowHTML }} />
         </div>
       </main>
 
       <footer className="page">
-        <div className="kbd">↑ / ↓ line · [ / ] ayah · ← / → surah · + / − font</div>
+        <div className="kbd">↑ / ↓ skrol · [ / ] ayah · ← / → surah · + / − font · klik kanan kata: terjemahan kata perkata</div>
         <div>source <a href="https://tanzil.net" target="_blank" rel="noopener">tanzil.net</a> v1.2.2</div>
       </footer>
 
@@ -611,6 +689,21 @@ export default function MushafReader({ quran, surahList, tafsir }) {
         <div className="tref">{tbar?.ref}</div>
         <div className="ttext" dangerouslySetInnerHTML={{ __html: tbar?.text ? fmtTerjemah(tbar.text) : '' }} />
       </div>
+
+      {/* word popup: kata-perkata translation of the right-clicked word */}
+      {wordPop && (
+        <div className="wordpop" style={{ left: wordPop.x, top: wordPop.y }} role="dialog" aria-label="Terjemahan kata">
+          <div className="wp-ar" dir="rtl">{wordPop.word}</div>
+          {wordPop.translit && <div className="wp-tr">{wordPop.translit}</div>}
+          {wordPop.ms && <div className="wp-ms"><span className="wp-lbl">Melayu</span><span>{wordPop.ms}</span></div>}
+          {wordPop.en && <div className="wp-en"><span className="wp-lbl">English</span><span>{wordPop.en}</span></div>}
+          <div className="wp-ayah">
+            <span className="wp-ref">{wordPop.ref} (Basmeih)</span>
+            <span className="wp-text">{wordPop.ayahText}</span>
+          </div>
+          <button className="wp-x" type="button" aria-label="Tutup" onClick={() => setWordPop(null)}>&times;</button>
+        </div>
+      )}
 
       {/* verse menu */}
       {menu && (
