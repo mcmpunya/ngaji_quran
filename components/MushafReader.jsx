@@ -631,6 +631,21 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   }, [waqPop]);
 
   // ---------- flow clicks ----------
+  // shared: open the waqaf-rule popup centred on the sign (works for both
+  // click and right-click on a .wq)
+  const openWaqPop = (wq) => {
+    const info = WAQF_INFO[wq.textContent.trim()] || null;
+    if (!info) return;
+    const r = wq.getBoundingClientRect();
+    const popW = 300;
+    const popH = 170;
+    let x = Math.min(Math.max(8, r.left + r.width / 2 - popW / 2), window.innerWidth - popW - 8);
+    if (x < 8) x = 8;
+    let y = r.bottom + 8;
+    if (y + popH > window.innerHeight) y = Math.max(8, r.top - popH - 8);
+    setWaqPop({ x, y, sign: wq.textContent.trim(), name: info.name, ms: info.ms });
+  };
+
   const onFlowClick = (e) => {
     const mark = e.target.closest('.mark');
     if (mark) {
@@ -642,17 +657,8 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     // click a waqaf sign -> explain its rule (like the word popup does)
     const wq = e.target.closest('.wq');
     if (wq) {
-      const info = WAQF_INFO[wq.textContent.trim()] || null;
-      if (!info) return;
       e.preventDefault();
-      const r = wq.getBoundingClientRect();
-      const popW = 300;
-      const popH = 170;
-      let x = Math.min(Math.max(8, r.left + r.width / 2 - popW / 2), window.innerWidth - popW - 8);
-      if (x < 8) x = 8;
-      let y = r.bottom + 8;
-      if (y + popH > window.innerHeight) y = Math.max(8, r.top - popH - 8);
-      setWaqPop({ x, y, sign: wq.textContent.trim(), name: info.name, ms: info.ms });
+      openWaqPop(wq);
       return;
     }
     const w = e.target.closest('.w');
@@ -670,8 +676,15 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
   // ---------- word-by-word translation (kata perkata) ----------
   // right-click a word -> popup with the word, transliteration, Malay gloss
-  // (converted from Indonesian quranwbw data) + full Basmeih ayah below
+  // (converted from Indonesian quranwbw data) + full Basmeih ayah below.
+  // right-click a WAQAF sign -> the same rule popup as a left click
   const onFlowContextMenu = (e) => {
+    const wq = e.target.closest('.wq');
+    if (wq) {
+      e.preventDefault();
+      openWaqPop(wq);
+      return;
+    }
     const w = e.target.closest('.w');
     if (!w) return;
     e.preventDefault();

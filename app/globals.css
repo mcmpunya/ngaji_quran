@@ -23,7 +23,7 @@
   --link: #0d6efd;           /* bookmark links */
   --danger: #dc3545;
 
-  --band-fill: rgba(13, 202, 240, 0.16);
+  --band-fill: #d8f6fd;        /* OPAQUE: translucent fills stack darker where line boxes overlap */
   --band-line: rgba(13, 202, 240, 0.45);
   --mark-playing-bg: #e7f5ff;
   --mark-hover: #d8f4fb;
@@ -53,7 +53,7 @@
   --link: #6cb2f5;
   --danger: #e5606f;
 
-  --band-fill: rgba(52, 213, 242, 0.14);
+  --band-fill: #13303d;        /* OPAQUE: translucent fills stack lighter where line boxes overlap */
   --band-line: rgba(52, 213, 242, 0.4);
   --mark-playing-bg: #1d3a4d;
   --mark-hover: #1c3040;
@@ -132,12 +132,21 @@ body, .nav, .panel, .tbar, .vmenu { transition: background-color 0.25s ease, col
 .qurantext .w { cursor: pointer; }
 .qurantext .w:hover { color: var(--accent); }
 
-/* waqaf (pause) signs: larger than body text so the mark reads clearly,
-   clickable for the rule explainer */
+/* waqaf (pause) signs: larger than body text so the mark reads clearly.
+   The pause marks are ZERO-ADVANCE combining glyphs: the span itself paints
+   only ~2px wide, so an invisible ::after hit band (em-scaled, fatter on
+   touch screens) is what actually catches the click — without it, taps
+   aimed at the sign fall through to the neighbouring word/group */
 .qurantext .wq {
-  cursor: pointer; position: relative; z-index: 1;
+  cursor: pointer; position: relative; z-index: 2;
   font-size: calc(var(--fs) * 0.9); color: var(--brand-strong);
-  padding-inline: 1px;
+}
+.qurantext .wq::after {
+  content: ''; position: absolute;
+  left: -0.55em; right: -0.55em; top: 0.2em; bottom: 0.2em;
+}
+@media (pointer: coarse) {
+  .qurantext .wq::after { left: -1em; right: -1em; }
 }
 .qurantext .wq:hover { color: var(--accent); background: var(--mark-hover); border-radius: 4px; }
 
@@ -159,13 +168,16 @@ body, .nav, .panel, .tbar, .vmenu { transition: background-color 0.25s ease, col
 .ayahgrp.playing .w { color: var(--brand-strong); }
 .ayahgrp.playing .wq { color: var(--brand-strong); }
 
-/* ---------- PLAYING AYAH highlight ---------- */
+/* ---------- PLAYING AYAH highlight ----------
+   flat like a real highlighter: one single colour, no border, no radius —
+   so when the ayah wraps across two lines the pieces read as ONE continuous
+   stroke (the old inset ring drew a visible seam between the lines) */
 .ayahgrp.playing {
   background: var(--band-fill);
-  border-radius: 8px;
-  box-shadow: inset 0 0 0 1px var(--band-line);
+  border-radius: 0;
+  box-shadow: none;
 }
-.ayahgrp.playing .mark { color: var(--accent); background: var(--mark-playing-bg); border-radius: 6px; }
+.ayahgrp.playing .mark { color: var(--accent); }
 
 /* ---------- translation bar ---------- */
 .tbar {
