@@ -132,6 +132,11 @@ body, .nav, .panel, .tbar, .vmenu { transition: background-color 0.25s ease, col
 .qurantext .w { cursor: pointer; }
 .qurantext .w:hover { color: var(--accent); }
 
+/* fixed ayah separator: inline-block width in em — justify cannot stretch
+   it, so the ayah-to-ayah distance stays the same proportion at every
+   font size (normal spaces got stretched to ~0.7em at big fonts) */
+.qurantext .gap { display: inline-block; width: 0.55em; }
+
 /* waqaf (pause) signs: larger than body text so the mark reads clearly.
    The pause marks are ZERO-ADVANCE combining glyphs: the span itself paints
    only ~2px wide, so an invisible ::after hit band (em-scaled, fatter on

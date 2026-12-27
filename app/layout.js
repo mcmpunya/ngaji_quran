@@ -4,7 +4,7 @@ import SWRegister from '../components/SWRegister';
 
 export const metadata = {
   title: 'Jom Ngaji Quran',
-  description: 'Al-Quran mushaf flow with Malay translation — bookmark sync across devices',
+  description: 'Mushaf Al-Quran dengan terjemahan Melayu — penyegerakan penanda merentas peranti',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,

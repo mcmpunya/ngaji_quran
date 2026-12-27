@@ -242,7 +242,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       if (!res.ok) {
         // keep local state authoritative; mark sync broken so the panel says so
         setSyncFailed(true);
-        showToast('Sync failed — check connection');
+        showToast('Penyegerakan gagal — semak sambungan');
         return localBms();
       }
       const data = await res.json();
@@ -318,7 +318,11 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       // Latin digits are wrapped in .mn so the CSS can render them in the UI
       // font (they'd otherwise spill outside the ۝ ornament in Amiri Quran)
       html += `<span class="mark" data-sa="${surah}_${a}">۝<span class="mn">${num(a)}</span></span>`;
-      html += '</span> ';
+      // ayah separator: inline-block spacer of fixed em width — a normal
+      // space would be stretched by text-align:justify, and that stretch
+      // grows super-linearly at big fonts (0.27em at 15px -> 0.7em at 100px),
+      // making ayat look farther apart the bigger the font
+      html += '</span><span class="gap"></span>';
     });
     return html;
   }, [quran, surah, nomborArab, playingAyah, BASMALAH]);
@@ -534,19 +538,19 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
   // ---------- bookmarks ----------
   const addBookmark = async (s, a) => {
-    if (bookmarks.some((b) => b.surah === s && b.ayah === a)) { showToast('Bookmark already exists'); return; }
+    if (bookmarks.some((b) => b.surah === s && b.ayah === a)) { showToast('Penanda ini sudah wujud'); return; }
     await persistBookmark('add', s, a);
-    showToast(`Bookmark Added: ${surahList.Arabic_Language[String(s)]} ${nomborArab ? toArab(a) : a}${signedIn ? ' ✓ synced' : ''}`);
+    showToast(`Penanda Ditambah: ${surahList.Arabic_Language[String(s)]} ${nomborArab ? toArab(a) : a}${signedIn ? ' ✓ disegerak' : ''}`);
   };
   const removeBookmark = async (i) => {
     const b = bookmarks[i];
     if (!b) return;
     await persistBookmark('remove', b.surah, b.ayah);
-    showToast('Bookmark removed');
+    showToast('Penanda dibuang');
   };
   const clearAll = async () => {
     await persistBookmark('clear');
-    showToast(signedIn ? 'All Bookmarks Cleared (server + local)' : 'All Bookmarks Cleared');
+    showToast(signedIn ? 'Semua penanda dipadam (pelayan + setempat)' : 'Semua penanda dipadam');
   };
   const exportBms = () => {
     const data = { app: 'Jom Ngaji Quran', exported: new Date().toISOString(), bookmarks };
@@ -554,7 +558,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     a.download = 'jomngaji-bookmarks.json';
     a.click();
-    showToast('Bookmarks exported');
+    showToast('Penanda dieksport');
   };
 
   // ---------- keyboard ----------
@@ -758,18 +762,18 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
           </svg>
         </IconBtn>
 
-        <IconBtn title="Bookmarks" label="Bookmarks" onClick={() => setBmOpen(true)}>
+        <IconBtn title="Penanda" label="Penanda" onClick={() => setBmOpen(true)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
             <path d="M6 3h12v18l-6-4-6 4z" />
           </svg>
         </IconBtn>
-        <IconBtn title="Settings" label="Settings" onClick={() => setSetOpen(true)}>
+        <IconBtn title="Tetapan" label="Tetapan" onClick={() => setSetOpen(true)}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <circle cx="12" cy="12" r="3" />
             <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" />
           </svg>
         </IconBtn>
-        <IconBtn title={playingAyah ? 'Henti bacaan / Stop recitation' : 'Baca surah / Recite surah'} label={playingAyah ? 'Henti bacaan' : 'Baca surah'} onClick={reciteSurah}>
+        <IconBtn title={playingAyah ? 'Henti bacaan' : 'Baca surah'} label={playingAyah ? 'Henti bacaan' : 'Baca surah'} onClick={reciteSurah}>
           {playingAyah
             ? <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
             : <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5v14l11-7z" /></svg>}
@@ -792,7 +796,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
       <footer className="page">
         <div className="kbd">↑ / ↓ skrol · [ / ] ayah · ← / → surah · + / − font · klik kata waqaf: hukum berhenti · klik kanan kata: terjemahan kata perkata</div>
-        <div>source <a href="https://tanzil.net" target="_blank" rel="noopener">tanzil.net</a> v1.2.2</div>
+        <div>sumbangan teks: <a href="https://tanzil.net" target="_blank" rel="noopener">tanzil.net</a> v1.2.2</div>
       </footer>
 
       {/* translation bar */}
@@ -807,7 +811,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
           <div className="wp-ar" dir="rtl">{wordPop.word}</div>
           {wordPop.translit && <div className="wp-tr">{wordPop.translit}</div>}
           {wordPop.ms && <div className="wp-ms"><span className="wp-lbl">Melayu</span><span>{wordPop.ms}</span></div>}
-          {wordPop.en && <div className="wp-en"><span className="wp-lbl">English</span><span>{wordPop.en}</span></div>}
+          {wordPop.en && <div className="wp-en"><span className="wp-lbl">Inggeris</span><span>{wordPop.en}</span></div>}
           <div className="wp-ayah">
             <span className="wp-ref">{wordPop.ref} (Basmeih)</span>
             <span className="wp-text">{wordPop.ayahText}</span>
@@ -829,17 +833,17 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       {/* verse menu */}
       {menu && (
         <div className="vmenu" style={{ left: menu.x, top: menu.y }} role="menu">
-          <a role="menuitem" onClick={() => { addBookmark(menu.surah, menu.ayah); setMenu(null); }}>🔖 Add Bookmark</a>
-          <a role="menuitem" onClick={() => { const { surah: s, ayah: a } = menu; setMenu(null); stopAudio(); playChain(s, a); }}>▶ Recite Ayat</a>
+          <a role="menuitem" onClick={() => { addBookmark(menu.surah, menu.ayah); setMenu(null); }}>🔖 Tambah Penanda</a>
+          <a role="menuitem" onClick={() => { const { surah: s, ayah: a } = menu; setMenu(null); stopAudio(); playChain(s, a); }}>▶ Bacakan Ayat</a>
         </div>
       )}
 
       {/* settings modal */}
-      <div className={`overlay${setOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Settings"
+      <div className={`overlay${setOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Tetapan"
         onClick={(e) => { if (e.target.classList.contains('overlay')) setSetOpen(false); }}>
         <div className="panel">
           <header>
-            <span className="title">Settings</span>
+            <span className="title">Tetapan</span>
             <button className="xbtn" type="button" onClick={() => setSetOpen(false)}>&times;</button>
           </header>
           <div className="panel-body">
@@ -869,7 +873,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
                     </svg>
                     <span>GitHub</span>
                   </button>
-                  <div className="acct-note">Sign in untuk menyegerak bookmark merentas peranti</div>
+                  <div className="acct-note">Log masuk untuk menyegerak penanda merentas peranti</div>
                 </div>
               )}
             </div>
@@ -948,24 +952,24 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       </div>
 
       {/* bookmarks modal */}
-      <div className={`overlay${bmOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Bookmarks"
+      <div className={`overlay${bmOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Penanda"
         onClick={(e) => { if (e.target.classList.contains('overlay')) setBmOpen(false); }}>
         <div className="panel">
           <header>
-            <button className="btn-danger" type="button" onClick={clearAll}>Delete All</button>
-            <span className="title">Bookmarks</span>
+            <button className="btn-danger" type="button" onClick={clearAll}>Padam Semua</button>
+            <span className="title">Penanda</span>
             <button className="xbtn" type="button" onClick={() => setBmOpen(false)}>&times;</button>
           </header>
           <div className="panel-body">
             <div className="bmsync">
               {!signedIn
-                ? 'Sign in untuk menyegerak bookmark merentas peranti'
+                ? 'Log masuk untuk menyegerak penanda merentas peranti'
                 : syncFailed
-                  ? 'Penyegerakan tidak tersedia — bookmark setempat sahaja'
+                  ? 'Penyegerakan tidak tersedia — penanda setempat sahaja'
                   : `Disegerak merentas peranti — ${session.user.provider || 'oauth'}`}
             </div>
             {bookmarks.length === 0 ? (
-              <div className="empty">(no bookmarks)</div>
+              <div className="empty">(tiada penanda)</div>
             ) : (
               <ul className="bmlist">
                 {bookmarks.map((b, i) => (
@@ -980,7 +984,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
             )}
           </div>
           <footer>
-            <button className="btn-sub" type="button" onClick={exportBms}>Export</button>
+            <button className="btn-sub" type="button" onClick={exportBms}>Eksport</button>
           </footer>
         </div>
       </div>

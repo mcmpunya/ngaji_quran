@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Jom Ngaji Quran",
   "short_name": "Ngaji",
-  "description": "Al-Quran mushaf flow with Malay translation \u2014 bookmark sync across devices",
+  "description": "Mushaf Al-Quran dengan terjemahan Melayu — penyegerakan penanda merentas peranti",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
