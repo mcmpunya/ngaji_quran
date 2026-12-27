@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { signIn, signOut, useSession } from 'next-auth/react';
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
@@ -22,6 +22,21 @@ const MAXFS = 100, MINFS = 10, STEP = 5;
 
 const pad3 = (n) => String(n).padStart(3, '0');
 const toArab = (n) => String(n).split('').map((d) => AR_DIGITS[+d]).join('');
+// standalone waqaf (pause) tokens in the mushaf text: ۖ ۗ ۘ ۙ ۚ ۛ ۜ ۞ ۩
+const WAQF_CHARS = 'ۖۗۘۙۚۛۜ۞۩';
+const isWaqfToken = (t) => t && WAQF_CHARS.indexOf(t) >= 0 && Array.from(t).every((c) => WAQF_CHARS.indexOf(c) >= 0);
+// the seven Madani mushaf stop signs + sajdah, shown when a waqaf sign is clicked
+const WAQF_INFO = {
+  'ۖ': { name: 'صلٰى — Waṣl Awlā', ms: 'Lebih baik diteruskan; berhenti di sini harusdipertimbangkan tetapi kurang baik.' },
+  'ۗ': { name: 'قلٰى — Waqf Awlā', ms: 'Lebih baik berhenti di sini; diteruskan juga harusdipertimbangkan.' },
+  'ۘ': { name: 'م — Waqf Lāzim', ms: 'Wajib berhenti. Diteruskan boleh mengubah maksud ayat.' },
+  'ۙ': { name: 'لا — Lā Mamnūʿ', ms: 'Tidak harus berhenti; teruskan bacaan sehingga tempat sesuai yang lain.' },
+  'ۚ': { name: 'ج — Waqf Jāʾiz', ms: 'Boleh berhenti atau diteruskan — kedua-duanya sama baik.' },
+  '\u06db': { name: 'معانقة — Muʿanaqah', ms: 'Berhenti di SALAH SATU tanda ini sahaja (jangan kedua-duanya).' },
+  'ۜ': { name: 'س — Saktah', ms: 'Berhenti seketika tanpa bernafas, kemudian teruskan tanpa menyambung kata.' },
+  '۞': { name: 'Sajdah Tilāwah', ms: 'Tanda sujud tilawah: disyorkan sujud selepas bacaan ayat ini.' },
+  '۩': { name: 'Sajdah Wājibah', ms: 'Tanda sujud tilawah (Mushaf Madani menggabungkan tanda sujud).' },
+};
 const escapeHtml = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtTerjemah = (t) =>
@@ -66,6 +81,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   const [toast, setToast] = useState('');
   const [menu, setMenu] = useState(null);      // {x, y, surah, ayah}
   const [wordPop, setWordPop] = useState(null); // {x, y, word, translit, ms, en, ref, ayahText}
+  const [waqPop, setWaqPop] = useState(null);  // {x, y, sign, name, ms} waqaf-rule explainer
   const [bmOpen, setBmOpen] = useState(false);
   const [setOpen, setSetOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState([]);
@@ -273,11 +289,22 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       const a = item.ayat;
       const isV1 = a === 1 && surah !== 1 && surah !== 9;
       const text = isV1 ? fmtVerse1(item.text) : item.text;
-      // one .w per rendered token; data-i is its index in the kept-token
-      // stream == index in the kata-perkata (wbw) data for this ayah
+      // one .w per rendered token; data-i counts only TRANSLATABLE words:
+      // standalone waqaf tokens get their own .wq span (no data-i), and
+      // basmalah words at ayah 1 of non-1/9 surahs carry no data-i either —
+      // so the kata-perkata index stays aligned with the wbw data (which
+      // never counts pause marks and omits that basmalah)
       const words = text.split(' ').filter(Boolean);
       let wi = -1;
+      let skippedBasmalah = 0;
       const spans = words.map((w) => {
+        if (isWaqfToken(w)) return `<span class="wq">${escapeHtml(w)}</span>`;
+        // basmalah words (the 4 tokens fmtVerse1 would strip) get no data-i
+        if (isV1 && text.indexOf(BASMALAH) === 0 && skippedBasmalah < 4
+          && BASMALAH.split(' ')[skippedBasmalah] === w) {
+          skippedBasmalah += 1;
+          return `<span class="w">${escapeHtml(w)}</span>`;
+        }
         wi += 1;
         return `<span class="w" data-i="${wi}">${escapeHtml(w)}</span>`;
       });
@@ -286,8 +313,11 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       const cls = playingAyah && playingAyah.surah === surah && playingAyah.ayah === a ? ' playing' : '';
       html += `<span class="ayahgrp${cls}" data-ayah="${a}">`;
       html += spans.join(' ');
-      // tight join: single space before marker, no side padding
-      html += ` <span class="mark" data-sa="${surah}_${a}">۝${num(a)}</span>`;
+      // tight join: no separator space — the marker carries its own leading
+      // hairline; at big fonts an explicit space widens the ayah↔number gap.
+      // Latin digits are wrapped in .mn so the CSS can render them in the UI
+      // font (they'd otherwise spill outside the ۝ ornament in Amiri Quran)
+      html += `<span class="mark" data-sa="${surah}_${a}">۝<span class="mn">${num(a)}</span></span>`;
       html += '</span> ';
     });
     return html;
@@ -346,6 +376,42 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     history.replaceState(null, '', `#${surah}_${a}`);
   }, [surah, surahList, tafOf, ayah]);
 
+  // Latin ayah digits are overlay-positioned on the ۝ ornament: a DOM Range
+  // over the ornament's own text node gives its true inline box at the CURRENT
+  // font size, so the digit stays centered inside the frame at every size
+  // (Amiri Quran only composes Arabic digits into the ornament — Latin digits
+  // otherwise spill outside it, looking "out of frame")
+  const positionLatinDigits = useCallback(() => {
+    const flow = flowRef.current;
+    if (!flow) return;
+    flow.querySelectorAll('.mark').forEach((m) => {
+      const mn = m.querySelector('.mn');
+      const orn = m.firstChild;
+      if (!mn || !orn || orn.nodeType !== 3) return;
+      const rg = document.createRange();
+      rg.setStart(orn, 0);
+      rg.setEnd(orn, 1);
+      const r = rg.getBoundingClientRect();
+      const mr = m.getBoundingClientRect();
+      mn.style.left = `${r.left - mr.left + r.width / 2}px`;
+      // the ring's mouth sits ~2/3 down its glyph box (measured at fs 15/30/100)
+      mn.style.top = `${r.top - mr.top + r.height * 0.645}px`;
+    });
+  }, []);
+
+  // position the Latin digit overlays after every flow innerHTML replacement:
+  // React re-sets dangerouslySetInnerHTML on re-renders, which wipes inline
+  // styles inside .flow, so a MutationObserver re-positions right after
+  // each replacement (plus the layout effect for the initial mount)
+  useLayoutEffect(() => {
+    positionLatinDigits();
+    const flow = flowRef.current;
+    if (!flow || typeof MutationObserver === 'undefined') return undefined;
+    const mo = new MutationObserver(() => positionLatinDigits());
+    mo.observe(flow.querySelector('.flow') || flow, { childList: true });
+    return () => mo.disconnect();
+  }, [flowHTML, fontsize, nomborArab, positionLatinDigits]);
+
   // (re)measure after render / font / numeral change
   useEffect(() => {
     const raf = requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -355,7 +421,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       setCursor(idx, false);
     }));
     return () => cancelAnimationFrame(raf);
-  }, [flowHTML, fontsize, measure, setCursor, lineIdx]);
+  }, [flowHTML, fontsize, measure, setCursor, lineIdx, nomborArab]);
 
   // ---------- navigation ----------
   const navigate = useCallback((s, a, scroll = true, after) => {
@@ -546,7 +612,23 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   }, [wordPop]);
 
   // a stale word popup must never survive a surah/ayah change
-  useEffect(() => { setWordPop(null); }, [surah, ayah]);
+  useEffect(() => { setWordPop(null); setWaqPop(null); }, [surah, ayah]);
+
+  // close the waqaf popup on ANY outside click / Escape / scroll (same UX as wordPop)
+  useEffect(() => {
+    if (!waqPop) return;
+    const onDoc = (e) => { if (!e.target.closest('.waqpop')) setWaqPop(null); };
+    const onKey = (e) => { if (e.key === 'Escape') setWaqPop(null); };
+    const onScroll = () => setWaqPop(null);
+    document.addEventListener('click', onDoc);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    return () => {
+      document.removeEventListener('click', onDoc);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [waqPop]);
 
   // ---------- flow clicks ----------
   const onFlowClick = (e) => {
@@ -555,6 +637,22 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       const [s, a] = mark.dataset.sa.split('_').map(Number);
       const r = mark.getBoundingClientRect();
       setMenu({ x: Math.min(Math.max(8, r.left - 10), window.innerWidth - 170), y: r.bottom + 6, surah: s, ayah: a });
+      return;
+    }
+    // click a waqaf sign -> explain its rule (like the word popup does)
+    const wq = e.target.closest('.wq');
+    if (wq) {
+      const info = WAQF_INFO[wq.textContent.trim()] || null;
+      if (!info) return;
+      e.preventDefault();
+      const r = wq.getBoundingClientRect();
+      const popW = 300;
+      const popH = 170;
+      let x = Math.min(Math.max(8, r.left + r.width / 2 - popW / 2), window.innerWidth - popW - 8);
+      if (x < 8) x = 8;
+      let y = r.bottom + 8;
+      if (y + popH > window.innerHeight) y = Math.max(8, r.top - popH - 8);
+      setWaqPop({ x, y, sign: wq.textContent.trim(), name: info.name, ms: info.ms });
       return;
     }
     const w = e.target.closest('.w');
@@ -674,13 +772,13 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
         {surah !== 1 && surah !== 9 && <div className="basmalah">{BASMALAH}</div>}
         {/* no cursor band: the ONLY highlight is the playing-ayah highlight
             rendered into flowHTML by the audio chain (.ayahgrp.playing) */}
-        <div className="qurantext" ref={flowRef} onClick={onFlowClick} onContextMenu={onFlowContextMenu}>
+        <div className="qurantext" data-latin={nomborArab ? 'off' : 'on'} ref={flowRef} onClick={onFlowClick} onContextMenu={onFlowContextMenu}>
           <div className="flow" dangerouslySetInnerHTML={{ __html: flowHTML }} />
         </div>
       </main>
 
       <footer className="page">
-        <div className="kbd">↑ / ↓ skrol · [ / ] ayah · ← / → surah · + / − font · klik kanan kata: terjemahan kata perkata</div>
+        <div className="kbd">↑ / ↓ skrol · [ / ] ayah · ← / → surah · + / − font · klik kata waqaf: hukum berhenti · klik kanan kata: terjemahan kata perkata</div>
         <div>source <a href="https://tanzil.net" target="_blank" rel="noopener">tanzil.net</a> v1.2.2</div>
       </footer>
 
@@ -702,6 +800,16 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
             <span className="wp-text">{wordPop.ayahText}</span>
           </div>
           <button className="wp-x" type="button" aria-label="Tutup" onClick={() => setWordPop(null)}>&times;</button>
+        </div>
+      )}
+
+      {/* waqaf popup: tanda berhenti — the rule for the clicked pause sign */}
+      {waqPop && (
+        <div className="wordpop waqpop" style={{ left: waqPop.x, top: waqPop.y }} role="dialog" aria-label="Tanda waqaf">
+          <div className="wp-ar wq-sign" dir="rtl">{waqPop.sign}</div>
+          <div className="wp-ms wq-name">{waqPop.name}</div>
+          <div className="wq-ms">{waqPop.ms}</div>
+          <button className="wp-x" type="button" aria-label="Tutup" onClick={() => setWaqPop(null)}>&times;</button>
         </div>
       )}
 

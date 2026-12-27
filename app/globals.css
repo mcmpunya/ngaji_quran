@@ -132,11 +132,32 @@ body, .nav, .panel, .tbar, .vmenu { transition: background-color 0.25s ease, col
 .qurantext .w { cursor: pointer; }
 .qurantext .w:hover { color: var(--accent); }
 
-/* tight ayah-to-marker join: no margins, hairline padding only for tap target */
+/* waqaf (pause) signs: larger than body text so the mark reads clearly,
+   clickable for the rule explainer */
+.qurantext .wq {
+  cursor: pointer; position: relative; z-index: 1;
+  font-size: calc(var(--fs) * 0.9); color: var(--brand-strong);
+  padding-inline: 1px;
+}
+.qurantext .wq:hover { color: var(--accent); background: var(--mark-hover); border-radius: 4px; }
+
+/* tight ayah-to-marker join: no margins, hairline padding only for tap target.
+   Latin digits are OVERLAID on the ۝ ornament's center (Amiri Quran only
+   composes Arabic digits inside it; raw Latin digits would spill outside the
+   ornament frame) */
 .mark { cursor: pointer; color: var(--brand-strong); padding-inline: 0.5px; white-space: nowrap; }
+.qurantext[data-latin='on'] .mark .mn {
+  /* JS-positioned: centered on the ۝ ornament's own inline box (measured
+     via a DOM Range) so the digit stays inside the frame at every font size */
+  position: absolute;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-size: calc(var(--fs) * 0.5); font-weight: 600; line-height: 1;
+  transform: translate(-50%, -50%);
+}
 .mark:hover { background: var(--mark-hover); border-radius: 6px; }
 .mark.done { color: var(--accent); }
 .ayahgrp.playing .w { color: var(--brand-strong); }
+.ayahgrp.playing .wq { color: var(--brand-strong); }
 
 /* ---------- PLAYING AYAH highlight ---------- */
 .ayahgrp.playing {
@@ -291,6 +312,12 @@ body.has-terj .tbar { display: block; }
   min-width: 30px; min-height: 30px;
 }
 .wordpop .wp-x:hover { color: var(--text); }
+
+/* waqaf-rule popup: shared .wordpop card, a few waqaf-specific bits */
+.waqpop { width: min(320px, calc(100vw - 16px)); }
+.waqpop .wq-sign { text-align: center; font-size: calc(var(--fs) + 14px); margin-bottom: 6px; }
+.waqpop .wq-name { font-size: 15px; margin-bottom: 6px; }
+.waqpop .wq-ms { font-size: 13.5px; color: var(--text); line-height: 1.6; }
 
 /* ---------- toast ---------- */
 .toast {
