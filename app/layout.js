@@ -27,8 +27,8 @@ export const viewport = {
   themeColor: '#0dcaf0',
 };
 
-// apply saved theme before first paint — no white flash when Gelap is set
-const THEME_INIT = `(function(){try{var t=localStorage.getItem('tema');if(t!=='gelap')t='cerah';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();`;
+// apply saved theme before first paint — no white flash when Gelap/Warisan is set
+const THEME_INIT = `(function(){try{var t=localStorage.getItem('tema');if(t!=='gelap'&&t!=='warisan')t='cerah';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();`;
 
 export default function RootLayout({ children }) {
   return (

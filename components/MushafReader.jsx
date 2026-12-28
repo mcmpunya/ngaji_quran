@@ -64,7 +64,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   const [qari, setQari] = useState('3');
   const [terjemah, setTerjemah] = useState(true);
   const [nomborArab, setNomborArab] = useState(true);
-  const [tema, setTema] = useState('cerah'); // 'cerah' | 'gelap'
+  const [tema, setTema] = useState('cerah'); // 'cerah' | 'gelap' | 'warisan'
   const [installEvt, setInstallEvt] = useState(null); // PWA beforeinstallprompt
 
   // ---------- reader state ----------
@@ -102,8 +102,8 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     setQari(ls('qari', '3'));
     setTerjemah(ls('enableTerjemah', '1') === '1');
     setNomborArab(ls('nomborArab', '1') === '1');
-    const t = ls('tema', 'cerah') === 'gelap' ? 'gelap' : 'cerah';
-    setTema(t);
+    const t = ls('tema', 'cerah');
+    setTema(['gelap', 'warisan'].includes(t) ? t : 'cerah');
     document.documentElement.setAttribute('data-theme', t);
     const h = (location.hash || '').replace('#', '');
     const p = h.split('_').map(Number);
@@ -911,6 +911,13 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
                     <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
                   </svg>
                   Gelap
+                </button>
+                <button type="button" className={tema === 'warisan' ? 'on' : ''} aria-pressed={tema === 'warisan'} onClick={() => applyTema('warisan')}>
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z" />
+                    <path d="M5 19.5L3.5 21M19 19.5L20.5 21" />
+                  </svg>
+                  Warisan
                 </button>
               </div>
             </div>
