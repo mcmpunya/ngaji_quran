@@ -199,6 +199,19 @@ body, .nav, .panel, .tbar, .vmenu { transition: background-color 0.25s ease, col
    font size (normal spaces got stretched to ~0.7em at big fonts) */
 .qurantext .gap { display: inline-block; width: 0.55em; }
 
+/* ---------- satu ayat satu baris (per-line mode) ----------
+   each ayah breaks onto its own line: the group becomes a block, the
+   ayah↔ayah spacer collapses (its only job was inline-flow separation),
+   and lines stay justified so long ayat still fill the width evenly */
+.qurantext[data-perbaris='on'] .ayahgrp { display: block; }
+.qurantext[data-perbaris='on'] .gap { display: none; }
+/* a little breathing room between ayat, em-scaled so it tracks the font */
+.qurantext[data-perbaris='on'] .ayahgrp { margin-bottom: 0.35em; }
+.qurantext[data-perbaris='on'] .ayahgrp:last-of-type { margin-bottom: 0; }
+/* the playing highlight then wraps whole lines — keep it flat + full-width
+   so it reads as one continuous stroke on the block */
+.qurantext[data-perbaris='on'] .ayahgrp.playing { border-radius: 4px; }
+
 /* waqaf (pause) signs: larger than body text so the mark reads clearly.
    The pause marks are ZERO-ADVANCE combining glyphs: the span itself paints
    only ~2px wide, so an invisible ::after hit band (em-scaled, fatter on
@@ -363,7 +376,14 @@ body.has-terj .tbar { display: block; }
   position: fixed; z-index: 300; width: min(300px, calc(100vw - 16px));
   background: var(--bg-elev); border: 1px solid var(--border); border-radius: 12px;
   box-shadow: var(--shadow-menu); padding: 12px 14px 11px; direction: ltr;
-  max-height: 62vh; overflow: auto;
+  max-height: min(62vh, calc(100vh - 16px)); overflow: auto;
+}
+/* phone: keep the whole card inside the viewport even when the appended
+   full-ayah text is tall — JS re-clamps with the real box after render,
+   this is the hard guarantee */
+@media (max-width: 560px) {
+  .wordpop { width: calc(100vw - 16px); max-height: min(60vh, calc(100vh - 24px)); }
+  .wordpop .wp-ar { font-size: calc(var(--fs) + 2px); }
 }
 .wordpop .wp-ar {
   font-family: 'Amiri Quran', serif; font-size: calc(var(--fs) + 4px);

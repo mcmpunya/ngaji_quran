@@ -64,6 +64,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   const [qari, setQari] = useState('3');
   const [terjemah, setTerjemah] = useState(true);
   const [nomborArab, setNomborArab] = useState(true);
+  const [perbaris, setPerbaris] = useState(false); // one ayat per line (block layout)
   const [tema, setTema] = useState('cerah'); // 'cerah' | 'gelap' | 'warisan'
   const [installEvt, setInstallEvt] = useState(null); // PWA beforeinstallprompt
 
@@ -102,6 +103,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     setQari(ls('qari', '3'));
     setTerjemah(ls('enableTerjemah', '1') === '1');
     setNomborArab(ls('nomborArab', '1') === '1');
+    setPerbaris(ls('perbaris', '0') === '1');
     const t = ls('tema', 'cerah');
     setTema(['gelap', 'warisan'].includes(t) ? t : 'cerah');
     document.documentElement.setAttribute('data-theme', t);
@@ -416,7 +418,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     return () => mo.disconnect();
   }, [flowHTML, fontsize, nomborArab, positionLatinDigits]);
 
-  // (re)measure after render / font / numeral change
+  // (re)measure after render / font / numeral / per-line change
   useEffect(() => {
     const raf = requestAnimationFrame(() => requestAnimationFrame(() => {
       const lm = measure();
@@ -425,7 +427,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       setCursor(idx, false);
     }));
     return () => cancelAnimationFrame(raf);
-  }, [flowHTML, fontsize, measure, setCursor, lineIdx, nomborArab]);
+  }, [flowHTML, fontsize, measure, setCursor, lineIdx, nomborArab, perbaris]);
 
   // ---------- navigation ----------
   const navigate = useCallback((s, a, scroll = true, after) => {
@@ -637,6 +639,22 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   // ---------- flow clicks ----------
   // shared: open the waqaf-rule popup centred on the sign (works for both
   // click and right-click on a .wq)
+  // popups are placed by an estimated box at open time, but the REAL size
+  // (long Malay translations, the appended full ayah) is only known after
+  // render — this re-clamps against the actual box so it always fits the
+  // viewport, especially on phones
+  const popRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = popRef.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    el.style.left = `${Math.min(Math.max(8, el.offsetLeft), vw - w - 8)}px`;
+    el.style.top = `${Math.min(Math.max(8, el.offsetTop), Math.max(8, vh - h - 8))}px`;
+  }, [wordPop, waqPop, menu]);
+
   const openWaqPop = (wq) => {
     const info = WAQF_INFO[wq.textContent.trim()] || null;
     if (!info) return;
@@ -789,7 +807,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
         {surah !== 1 && surah !== 9 && <div className="basmalah">{BASMALAH}</div>}
         {/* no cursor band: the ONLY highlight is the playing-ayah highlight
             rendered into flowHTML by the audio chain (.ayahgrp.playing) */}
-        <div className="qurantext" data-latin={nomborArab ? 'off' : 'on'} ref={flowRef} onClick={onFlowClick} onContextMenu={onFlowContextMenu}>
+        <div className="qurantext" data-latin={nomborArab ? 'off' : 'on'} data-perbaris={perbaris ? 'on' : 'off'} ref={flowRef} onClick={onFlowClick} onContextMenu={onFlowContextMenu}>
           <div className="flow" dangerouslySetInnerHTML={{ __html: flowHTML }} />
         </div>
       </main>
@@ -807,7 +825,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
       {/* word popup: kata-perkata translation of the right-clicked word */}
       {wordPop && (
-        <div className="wordpop" style={{ left: wordPop.x, top: wordPop.y }} role="dialog" aria-label="Terjemahan kata">
+        <div className="wordpop" ref={popRef} style={{ left: wordPop.x, top: wordPop.y }} role="dialog" aria-label="Terjemahan kata">
           <div className="wp-ar" dir="rtl">{wordPop.word}</div>
           {wordPop.translit && <div className="wp-tr">{wordPop.translit}</div>}
           {wordPop.ms && <div className="wp-ms"><span className="wp-lbl">Melayu</span><span>{wordPop.ms}</span></div>}
@@ -822,7 +840,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
       {/* waqaf popup: tanda berhenti — the rule for the clicked pause sign */}
       {waqPop && (
-        <div className="wordpop waqpop" style={{ left: waqPop.x, top: waqPop.y }} role="dialog" aria-label="Tanda waqaf">
+        <div className="wordpop waqpop" ref={popRef} style={{ left: waqPop.x, top: waqPop.y }} role="dialog" aria-label="Tanda waqaf">
           <div className="wp-ar wq-sign" dir="rtl">{waqPop.sign}</div>
           <div className="wp-ms wq-name">{waqPop.name}</div>
           <div className="wq-ms">{waqPop.ms}</div>
@@ -832,7 +850,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
       {/* verse menu */}
       {menu && (
-        <div className="vmenu" style={{ left: menu.x, top: menu.y }} role="menu">
+        <div className="vmenu" ref={popRef} style={{ left: menu.x, top: menu.y }} role="menu">
           <a role="menuitem" onClick={() => { addBookmark(menu.surah, menu.ayah); setMenu(null); }}>🔖 Tambah Penanda</a>
           <a role="menuitem" onClick={() => { const { surah: s, ayah: a } = menu; setMenu(null); stopAudio(); playChain(s, a); }}>▶ Bacakan Ayat</a>
         </div>
@@ -893,6 +911,10 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
               <div className="form-check">
                 <input id="cbArab" type="checkbox" checked={nomborArab} onChange={(e) => { setNomborArab(e.target.checked); lsSet('nomborArab', e.target.checked ? '1' : '0'); }} />
                 <label htmlFor="cbArab">Nombor Ayat Arab</label>
+              </div>
+              <div className="form-check">
+                <input id="cbBaris" type="checkbox" checked={perbaris} onChange={(e) => { setPerbaris(e.target.checked); lsSet('perbaris', e.target.checked ? '1' : '0'); }} />
+                <label htmlFor="cbBaris">Satu Ayat Satu Baris</label>
               </div>
             </div>
 
