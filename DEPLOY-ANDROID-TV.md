@@ -97,5 +97,6 @@ HTTPS, but reading, audio and local bookmarks all work).
 | Arrows scroll but never reach buttons | Press `OK` once — focus jumps to the toolbar; arrows then move between buttons |
 | Nothing happens on Back | TV Bro on some models maps Back to leaving the page — use the `×` close buttons instead |
 | APK install blocked | Settings → Device Preferences → Security & Restrictions → Unknown sources → allow your file manager |
-| Audio won't play | Check the TV's clock/NTP (TLS needs correct time) and that the TV can reach everyayah.com |
+| Audio plays the first ayat, then stops | Fixed in the current build: playback now reuses one gesture-unlocked `<audio>` element (TV WebViews — TV Bro, Android TV — only let the element the user started keep playing; desktop Chrome unlocks the whole site, which is why it worked there). Pull the latest code and redeploy, then reload the page in TV Bro |
+| Audio won't play at all | Check the TV's clock/NTP (TLS needs correct time) and that the TV can reach everyayah.com |
 | Remote keys do nothing at all | Some TV browsers swallow key events; TV Bro and Chrome/WebView-based shells pass them through |

@@ -91,7 +91,8 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
   const flowRef = useRef(null);
   const lineMapRef = useRef([]);
-  const audioRef = useRef(null);
+  const audioRef = useRef(null);       // the audio element while reciting (null = idle)
+  const audioElRef = useRef(null);     // ONE persistent <audio>, reused for every ayat — see playChain
   const playingRef = useRef(null); // mirror of playingAyah for stale closures
   const toastTimer = useRef(null);
   const { data: session } = useSession();
@@ -522,7 +523,8 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.onended = null;
-      audioRef.current = null;
+      audioRef.current.onerror = null;
+      audioRef.current = null; // idle — audioElRef keeps the unlocked element
     }
     playingRef.current = null;
     setPlayingAyah(null);
@@ -577,6 +579,13 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.onended = null;
+      audioRef.current.onerror = null;
+      // NEVER discard the element: TV WebViews (TV Bro, Android TV) grant
+      // autoplay only to the element the user's gesture started, so keeping
+      // that one element unlocked is what lets the next recitation — and
+      // every next ayat in the chain — keep playing. Desktop Chrome unlocks
+      // the whole origin instead, which is why re-creating Audio() per ayat
+      // worked there and silently died after ayat 1 on the TV.
       audioRef.current = null;
     }
     const pv = playingRef.current;
@@ -610,10 +619,30 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     if (a > ayatCount(s)) { stopAudio(); return; }
     highlightAyah(s, a);
     const url = `${QARI_URLS[qari]}${pad3(s)}${pad3(a)}.mp3`;
-    const audio = new Audio(url);
+    // reuse ONE persistent <audio>: TV browsers (TV Bro / Android TV WebView)
+    // only allow playback on the element the user's gesture started, and most
+    // TV boxes decode just one audio stream at a time — a NEW Audio() per ayat
+    // was rejected on ayat 2+ (NotAllowedError) while desktop Chrome, which
+    // unlocks the whole origin, kept working.
+    let audio = audioElRef.current;
+    if (!audio) { audio = new Audio(); audio.preload = 'auto'; audioElRef.current = audio; }
     audioRef.current = audio;
+    let retried = false;
     audio.onended = () => playChain(s, a + 1);
-    audio.play().catch(() => showToast('Audio gagal dimuatkan — semak sambungan'));
+    // TV Wi-Fi drops a fetch now and then: retry the ayat once before giving up
+    audio.onerror = () => {
+      if (audioRef.current !== audio) return;
+      if (retried) { showToast('Audio gagal dimuatkan — semak sambungan'); return; }
+      retried = true;
+      audio.load();
+      const rp = audio.play();
+      if (rp && rp.catch) rp.catch(() => {});
+    };
+    audio.src = url;
+    audio.load();
+    // older TV WebViews' play() returns no promise — guard so .catch never throws
+    const p = audio.play();
+    if (p && p.catch) p.catch(() => showToast('Audio gagal dimuatkan — semak sambungan'));
   }, [qari, ayatCount, highlightAyah]);
 
   const reciteSurah = () => {
