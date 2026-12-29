@@ -15,6 +15,12 @@ Google / GitHub OAuth.
   surah at the end. Keyboard: `[` `]` ayah, `←` `→` surah.
 - **Audio** — 5 qaris via everyayah.com, verse-to-verse chain playback with
   follow-along highlight.
+- **Sinema mode (`/sinema`)** — ayat-by-ayat recitation over a panoramic
+  YouTube video background (Kaaba/scenery presets or any YouTube link), the
+  playing ayat big on screen with the Malay translation beneath. Font
+  auto-fits: short ayat render large, the longest ayat (2:282) shrinks to fit
+  the window. Works with the TV remote: `OK` play/pause, `←`/`→` prev/next
+  ayat, `↑` control bar, `Back` back to the mushaf.
 - **Translation bar** — Malay (DBP) translation of the ayah on the current
   line, toggleable.
 - **PWA** — manifest + icons + service worker: the app shell, Quran data
@@ -96,7 +102,9 @@ The app is remote-ready: D-pad arrows scroll the mushaf / move focus between
 controls, `OK` activates, `Back` closes popups and modals (see
 [DEPLOY-ANDROID-TV.md](./DEPLOY-ANDROID-TV.md) for the full TV deployment guide —
 browser, sideloaded APK, or LAN host). TV mode is detected automatically and can
-be toggled in Tetapan → Aplikasi.
+be toggled in Tetapan → Aplikasi. The sinema page (`/sinema`, the 🎬 toolbar
+button) is likewise remote-driven and makes a good TV "channel": press `OK` on
+"Main" and the whole surah plays over the video background.
 
 ## Keyboard
 
@@ -108,3 +116,6 @@ be toggled in Tetapan → Aplikasi.
 | `+` / `−` | font size (10–100px) |
 | `Enter` | focus the toolbar (TV mode) |
 | `Esc` / remote `Back` | close the top-most popup / modal |
+
+Sinema page (`/sinema`): `OK` / `Space` play-pause · `←` / `→` prev/next
+ayat · `↑` / `↓` focus the control bar · `Esc` / `Back` back to the mushaf.

@@ -1,0 +1,104 @@
+# Deploying Jom Ngaji Quran to Android TV (Xiaomi & friends)
+
+The app ships with a **TV mode** that works with the D-pad remote:
+
+| Remote key | What it does |
+| --- | --- |
+| `↑` / `↓` | scroll the mushaf one line at a time |
+| `←` / `→` | previous / next surah (reading mode) — or move the focus ring between toolbar buttons / modal controls |
+| `OK` / `Enter` | activate the focused button; from a blank screen it focuses the toolbar so you can reach Settings, Bookmarks, Play, etc. |
+| `Back` | close the top-most layer: word popup → waqaf popup → verse menu → Settings → Bookmarks |
+
+TV mode turns itself on automatically (Android TV user-agent, or "coarse pointer with
+no touchscreen" heuristics), or the first time a remote-only key arrives. It can also
+be toggled manually: **Tetapan → Aplikasi → "Mod TV — navigasi remote (D-pad)"**.
+In TV mode controls are enlarged and every focused control gets a big cyan focus
+ring, and a fresh TV opens at 28px mushaf text (couch-friendly) instead of 15px.
+
+There are three ways to get it on the TV — pick one:
+
+---
+
+## Route 1 — TV browser (easiest, ~5 minutes)
+
+Nothing to install on the TV except a browser.
+
+1. **Host the app on a public HTTPS URL.** E.g. push the repo to GitHub and import
+   it into Vercel — no env vars needed for guest usage (bookmarks stay in the TV's
+   localStorage; audio streams from everyayah.com, so keep the TV online).
+2. On the TV's Play Store, install **TV Bro** (an open-source browser built for the
+   remote; the built-in "Google TV" browsers vary and some block keyboard input).
+3. Open TV Bro → type your URL with the on-screen keyboard → the app loads.
+4. Optional: in TV Bro's menu choose "Add to home screen" style pin so it's one
+   click next time.
+
+> Xiaomi caveat: international Xiaomi TVs (Google TV / Android TV) have the Play
+> Store. Mainland-China Xiaomi models run MIUI TV (no Play Store) — use Route 2
+> (sideload) or check whether the built-in browser can reach your URL.
+
+## Route 2 — Package as an APK and sideload (app icon in the launcher)
+
+This wraps the PWA in a Trusted Web Activity — it opens fullscreen like a native
+app and the D-pad remote just works.
+
+1. **Host the app** on HTTPS (Vercel/Netlify as above).
+2. Go to <https://www.pwabuilder.com>, enter your URL, wait for the report, then
+   **Package for stores → Android → Options**:
+   - Package ID: e.g. `com.yourname.jomngaji`
+   - Signing: let PWABuilder sign it, download the **APK** (the AAB is for the
+     Play Store; sideloading needs the APK).
+3. **Get the APK onto the TV**, any of these:
+   - **Send Files to TV** app (install from Play Store on *both* phone and TV) —
+     send the APK, then open it with a TV file manager (e.g. *File Commander* or
+     *X-plore*).
+   - **USB stick** + the TV's file manager.
+   - **adb over the network**:
+     ```bash
+     # TV: Settings → Device Preferences → About → tap "Build"/"MI TV version" ×7
+     #     → Developer options → Network debugging (ADB) ON
+     adb connect <TV_IP>:5555
+     adb install jom-ngaji.apk
+     ```
+4. Before installing, allow app installs: **Settings → Device Preferences →
+   Security & Restrictions → Unknown sources** → permit the file manager you use.
+5. Launch from the TV's **Apps row**. The PWA service worker caches the ~3MB of
+   Quran data + font after the first load, so later launches are instant and the
+   text keeps working even if the network drops (audio needs internet).
+
+## Route 3 — Run it on your PC, open it on the TV (no cloud)
+
+```bash
+npm install
+npm run build
+npm start -- -H 0.0.0.0    # binds to your LAN
+```
+
+Then on the TV, in TV Bro, open `http://<your-pc-ip>:3000`. The page works fine
+over plain HTTP from the LAN (PWA install/offline caching is skipped outside
+HTTPS, but reading, audio and local bookmarks all work).
+
+---
+
+## Tips for TV use
+
+- **Sign-in on a TV is painful** (typing an email with a remote). Use the app as a
+  guest — bookmarks are kept locally on the TV. Sign in on your phone/laptop if
+  you want the synced collection there.
+- Font size: `+` / `−` via the toolbar buttons (Tetapan → Mushaf), or the keyboard
+  shortcuts if you pair a keyboard. TV mode already defaults to 28px.
+- Qari audio needs internet; the mushaf text itself works offline after first load.
+- If the focus ring doesn't appear, toggle **Tetapan → Mod TV**. Remote keys also
+  auto-enable TV mode the first time one arrives (e.g. the Back key).
+
+## Troubleshooting
+
+| Symptom | Fix |
+| --- | --- |
+| Arrows scroll but never reach buttons | Press `OK` once — focus jumps to the toolbar; arrows then move between buttons |
+| Nothing happens on Back | TV Bro on some models maps Back to leaving the page — use the `×` close buttons instead |
+| APK install blocked | Settings → Device Preferences → Security & Restrictions → Unknown sources → allow your file manager |
+| Audio plays the first ayat, then stops | Fixed in the current build: playback now reuses one gesture-unlocked `<audio>` element (TV WebViews — TV Bro, Android TV — only let the element the user started keep playing; desktop Chrome unlocks the whole site, which is why it worked there). Pull the latest code and redeploy, then reload the page in TV Bro |
+| Sinema: harakat (baris) show red and are hard to read over the video | The `Amiri Quran` webfont is the "Colored" build — its red vowel marks are baked into the font's colour layers and no CSS colour can override them. Sinema now loads the plain build (`amiri-quran-plain.woff2`, family `Amiri Quran Putih`) so letters AND baris render white, plus a dark highlight card behind the playing ayat. The mushaf reader keeps the coloured build on purpose (classic red-mark mushaf look) |
+| Sinema: a scrollbar appears on long ayat | The scrollbar is hidden by design (`scrollbar-width: none` + `::-webkit-scrollbar { display: none }`); the font auto-fit also shrinks further now (down to 11px) so almost every ayat fits the window. If the very longest ayat (2:282) still runs past the box, mouse wheel or ↑/↓ on the remote scrolls it — invisibly |
+| Audio won't play at all | Check the TV's clock/NTP (TLS needs correct time) and that the TV can reach everyayah.com |
+| Remote keys do nothing at all | Some TV browsers swallow key events; TV Bro and Chrome/WebView-based shells pass them through |

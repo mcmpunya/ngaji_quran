@@ -5,6 +5,18 @@
   font-display: swap;
   src: url('/fonts/amiri-quran.woff2') format('woff2');
 }
+/* Plain (uncoloured) build of the same face, for SINEMA: the build above is
+   the "Colored" variant — its harakat (baris) are painted red by the font's
+   COLR/CPAL colour layers, and a page colour cannot override glyph-internal
+   colours, so red marks met white letters over the video. This build renders
+   letters AND baris in whatever colour the page sets (white in cinema). */
+@font-face {
+  font-family: 'Amiri Quran Putih';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/amiri-quran-plain.woff2') format('woff2');
+}
 
 /* ============ theme tokens ============ */
 :root {
@@ -476,4 +488,136 @@ footer.page .kbd { direction: ltr; display: inline-block; }
   outline-offset: 3px;
   border-radius: 12px;
   box-shadow: 0 0 0 6px rgba(13, 202, 240, 0.28), 0 0 28px rgba(13, 202, 240, 0.5);
+}
+
+/* ============ sinema (cinema mode — /sinema) ============
+   Ayat-by-ayat recitation over a muted YouTube "cover" video background.
+   Dark always (it's cinema). Flex-column frame: header / stage / control bar —
+   the stage takes whatever space is LEFT (whatever the control bar wraps to
+   on narrow screens), so text and controls can never overlap. */
+.sinema {
+  position: fixed; inset: 0; z-index: 500; overflow: hidden;
+  background: #000; color: #f2f6f9;
+  display: flex; flex-direction: column;
+}
+
+/* YouTube layer scaled to COVER the viewport (panoramic):
+   video is 16:9 — wider than the screen? match width; else match height */
+.sinema .ytbg { position: absolute; inset: 0; overflow: hidden; }
+.sinema .ytbg > div,
+.sinema .ytbg iframe {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  width: max(100vw, 177.78vh); height: max(100vh, 56.25vw);
+  border: 0; pointer-events: none; /* never steals clicks/focus */
+}
+
+/* readability veil over the video */
+.sinema .veil {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse at 50% 40%, rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.6)),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0.18) 32%, rgba(0, 0, 0, 0.55) 72%, rgba(0, 0, 0, 0.82));
+}
+
+.sinema .sin-head { position: relative; z-index: 2; flex: none; text-align: center; padding: 2.6vh 4vw 0.8vh; }
+.sinema .sin-name { font-size: clamp(20px, 3.6vh, 36px); font-weight: 700; line-height: 1.4; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6); }
+.sinema .sin-sub { font-size: clamp(11px, 1.9vh, 17px); opacity: 0.75; margin-top: 2px; }
+
+/* the stage: ayat box + translation box SPLIT the leftover space (3 : 1.2);
+   the auto-fit measures the boxes' real clientHeight, so the font adapts to
+   any control-bar height / window shape */
+.sinema .stage {
+  position: relative; z-index: 1; flex: 1 1 0; min-height: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2vh; padding: 0.8vh 4vw 1.2vh;
+}
+.sinema .ayat-box {
+  flex: 3 1 0; min-height: 0; width: min(92vw, 1150px); overflow: hidden auto;
+  display: flex; align-items: center; justify-content: center;
+  scrollbar-width: none; -ms-overflow-style: none;
+}
+/* long ayat must never show a scrollbar over the scenery — mouse wheel and
+   the TV ↑/↓ handler still scroll these boxes when a ayat outruns the fit
+   floor, the bar is just invisible */
+.sinema .ayat-box::-webkit-scrollbar,
+.sinema .terj-box::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.sinema .ayat {
+  margin: auto; font-family: 'Amiri Quran Putih', serif; line-height: 1.85;
+  text-align: center; color: #fff;
+  /* no highlight card — plain white letters AND baris over the video,
+     readable via the veil + a soft double drop shadow */
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), 0 2px 26px rgba(0, 0, 0, 0.8);
+  animation: sinemaIn 0.5s ease-out both;
+}
+.sinema .terj-box {
+  flex: 1.15 1 0; min-height: 0; width: min(88vw, 950px); overflow: hidden auto;
+  display: flex; align-items: center; justify-content: center;
+  scrollbar-width: none; -ms-overflow-style: none;
+}
+.sinema .terj {
+  margin: auto; font-size: 20px; line-height: 1.55; text-align: center;
+  color: rgba(255, 255, 255, 0.97);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8), 0 1px 12px rgba(0, 0, 0, 0.7);
+  animation: sinemaIn 0.55s ease-out both;
+}
+@keyframes sinemaIn { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* control bar */
+.sinema .cbar {
+  position: relative; z-index: 2; flex: none;
+  background: rgba(8, 12, 16, 0.62); backdrop-filter: blur(10px);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 8px 14px 8px;
+}
+.sinema .prog { height: 3px; background: rgba(255, 255, 255, 0.16); border-radius: 2px; overflow: hidden; margin-bottom: 8px; }
+.sinema .prog i { display: block; height: 100%; background: #34d5f2; transition: width 0.4s; }
+.sinema .cbar-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; }
+.sinema .cbar-row select,
+.sinema .cbar-row input,
+.sinema .cbtn {
+  background: rgba(255, 255, 255, 0.1); color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 8px;
+  padding: 8px 11px; font-size: 14px; font-family: inherit;
+}
+.sinema .cbar-row select option { color: #111; background: #fff; }
+.sinema .cbar-row input { width: 210px; min-width: 130px; }
+.sinema .cbtn {
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  gap: 4px; text-decoration: none; line-height: 1;
+}
+.sinema .cbtn svg { width: 20px; height: 20px; flex: none; }
+.sinema .cbtn:hover { background: rgba(52, 213, 242, 0.25); border-color: #34d5f2; }
+.sinema .cbtn.on { background: #34d5f2; border-color: #34d5f2; color: #06222c; }
+.sinema .cbtn:disabled { opacity: 0.35; cursor: default; }
+.sinema .cbtn:focus-visible,
+.sinema .cbar-row select:focus-visible,
+.sinema .cbar-row input:focus-visible {
+  outline: 3px solid #34d5f2; outline-offset: 1px;
+}
+.sinema .sin-hint { text-align: center; font-size: 11px; color: rgba(255, 255, 255, 0.5); margin-top: 6px; }
+
+.sinema .sin-toast {
+  position: absolute; bottom: 13vh; left: 50%; transform: translateX(-50%); z-index: 4;
+  background: rgba(20, 26, 32, 0.92); border: 1px solid rgba(255, 255, 255, 0.18);
+  padding: 10px 18px; border-radius: 10px; font-size: 15px;
+  animation: sinemaIn 0.25s; max-width: 86vw; text-align: center;
+}
+
+@media (max-width: 720px) {
+  .sinema .sin-head { padding-top: 1.8vh; }
+  .sinema .cbar-row input { flex: 1 1 40%; width: auto; }
+  .sinema .sin-hint { display: none; }
+}
+
+/* TV: bigger cinema controls + couch-visible focus ring */
+[data-tv='on'] .sinema .cbtn,
+[data-tv='on'] .sinema .cbar-row select { min-height: 48px; font-size: 17px; padding: 12px 16px; }
+[data-tv='on'] .sinema .cbtn svg { width: 26px; height: 26px; }
+[data-tv='on'] .sinema .cbar-row input { min-height: 48px; font-size: 16px; }
+[data-tv='on'] .sinema .cbtn:focus,
+[data-tv='on'] .sinema .cbar-row select:focus,
+[data-tv='on'] .sinema .cbar-row input:focus {
+  outline: 3px solid #34d5f2; outline-offset: 3px; border-radius: 12px;
+  box-shadow: 0 0 0 6px rgba(52, 213, 242, 0.28), 0 0 28px rgba(52, 213, 242, 0.5);
 }

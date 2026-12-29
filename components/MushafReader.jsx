@@ -2,22 +2,9 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { signIn, signOut, useSession } from 'next-auth/react';
+import { QARI_URLS, QARIS } from '../lib/qaris';
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
-const QARI_URLS = {
-  1: 'https://everyayah.com/data/AbdulSamad_64kbps_QuranExplorer.Com/',
-  2: 'https://everyayah.com/data/Abdurrahmaan_As-Sudais_192kbps/',
-  3: 'https://everyayah.com/data/Alafasy_128kbps/',
-  4: 'https://everyayah.com/data/warsh/warsh_yassin_al_jazaery_64kbps/',
-  5: 'https://everyayah.com/data/Abdullaah_3awwaad_Al-Juhaynee_128kbps/',
-};
-const QARIS = [
-  ['1', 'Abdul Basit Abdul Samad'],
-  ['2', 'Abdurrahmaan As-Sudais'],
-  ['3', 'Alafasy'],
-  ['4', 'Yassin Al Jazaery - warsh'],
-  ['5', 'Abdullaah Awaad Al-Juhaynee'],
-];
 const MAXFS = 100, MINFS = 10, STEP = 5;
 
 const pad3 = (n) => String(n).padStart(3, '0');
@@ -961,6 +948,14 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
             ? <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
             : <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5v14l11-7z" /></svg>}
         </IconBtn>
+
+        {/* sinema mode: ayat-by-ayat recitation over a YouTube video background */}
+        <a className="btn" href="/sinema" title="Mod sinema — bacaan berlatar video" aria-label="Mod sinema">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <path d="M7 5v14M17 5v14" />
+          </svg>
+        </a>
 
       </nav>
 
