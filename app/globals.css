@@ -368,8 +368,11 @@ body.has-terj .tbar { display: block; }
   border-radius: 8px; box-shadow: var(--shadow-menu);
   min-width: 150px; padding: 4px 0; direction: ltr;
 }
-.vmenu a { display: block; padding: 10px 14px; color: var(--text); text-decoration: none; font-size: 14px; white-space: nowrap; }
-.vmenu a:hover { background: var(--bg-soft); color: var(--brand-strong); }
+.vmenu a, .vmenu button {
+  display: block; width: 100%; padding: 10px 14px; color: var(--text); text-decoration: none;
+  font-size: 14px; white-space: nowrap; background: none; border: 0; cursor: pointer; text-align: left; direction: ltr;
+}
+.vmenu a:hover, .vmenu button:hover { background: var(--bg-soft); color: var(--brand-strong); }
 
 /* ---------- word popup (kata perkata) ---------- */
 .wordpop {
@@ -436,3 +439,41 @@ footer.page .kbd { direction: ltr; display: inline-block; }
 
 /* bookmarks sync note */
 .bmsync { text-align: center; font-size: 11px; color: var(--text-soft); padding: 4px 0 8px; }
+
+/* ============ TV / D-pad remote (Android TV, 10-foot UI) ============
+   [data-tv] is set on <html> when TV mode is detected or toggled in Tetapan.
+   Bigger controls + a thick focus ring visible from couch distance; the ring
+   shows on :focus (not :focus-visible) because remotes have no mouse history. */
+[data-tv='on'] .nav { padding: 14px; gap: 12px; }
+[data-tv='on'] .nav select { height: 56px; font-size: 19px; }
+[data-tv='on'] .btn { min-width: 60px; height: 56px; padding: 12px 18px; font-size: 18px; }
+[data-tv='on'] .btn svg { width: 30px; height: 30px; }
+[data-tv='on'] .xbtn { min-width: 52px; min-height: 52px; font-size: 26px; }
+[data-tv='on'] .btn-danger, [data-tv='on'] .btn-sub { min-height: 48px; padding: 10px 16px; font-size: 16px; }
+[data-tv='on'] .panel select { height: 54px; font-size: 17px; }
+[data-tv='on'] .form-check { padding: 12px 2px; }
+[data-tv='on'] .form-check input { width: 26px; height: 26px; }
+[data-tv='on'] .form-check label { font-size: 16px; }
+[data-tv='on'] .seg button { padding: 12px 20px; font-size: 16px; }
+[data-tv='on'] .fstep .btn { width: 56px; height: 56px; }
+[data-tv='on'] .vmenu button, [data-tv='on'] .vmenu a { padding: 14px 18px; font-size: 16px; }
+[data-tv='on'] .wordpop .wp-x { min-width: 52px; min-height: 52px; font-size: 24px; }
+[data-tv='on'] .bmlist li a { font-size: 20px; }
+[data-tv='on'] footer.page .kbd { display: inline-block; } /* override the coarse-pointer hide */
+
+[data-tv='on'] .btn:focus,
+[data-tv='on'] .nav select:focus,
+[data-tv='on'] .panel button:focus,
+[data-tv='on'] .panel select:focus,
+[data-tv='on'] .panel input:focus,
+[data-tv='on'] .panel a:focus,
+[data-tv='on'] footer.page a:focus,
+[data-tv='on'] .wordpop .wp-x:focus,
+[data-tv='on'] .waqpop .wp-x:focus,
+[data-tv='on'] .vmenu button:focus,
+[data-tv='on'] .vmenu a:focus {
+  outline: 3px solid var(--brand);
+  outline-offset: 3px;
+  border-radius: 12px;
+  box-shadow: 0 0 0 6px rgba(13, 202, 240, 0.28), 0 0 28px rgba(13, 202, 240, 0.5);
+}

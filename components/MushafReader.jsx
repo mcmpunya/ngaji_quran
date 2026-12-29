@@ -67,6 +67,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   const [perbaris, setPerbaris] = useState(false); // one ayat per line (block layout)
   const [tema, setTema] = useState('cerah'); // 'cerah' | 'gelap' | 'warisan'
   const [installEvt, setInstallEvt] = useState(null); // PWA beforeinstallprompt
+  const [tvMode, setTvMode] = useState(false);   // Android TV / D-pad remote mode
 
   // ---------- reader state ----------
   const [hash, setHash] = useState('1_1');
@@ -99,7 +100,14 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
   // ---------- init from storage ----------
   useEffect(() => {
-    setFontsize(Number(ls('fontsize', 15)) || 15);
+    // TV detection: saved override > UA sniff > coarse pointer with no touchscreen
+    // (phones/tablets report maxTouchPoints > 0; TV remotes don't)
+    const savedTv = ls('tvMode', '');
+    const tvUA = /TV\b|Android\s?TV|Leanback|CrKey|SmartTV|Web0S|Tizen|HbbTV|NetCast|BRAVIA|SHIELD|AFT/i.test(navigator.userAgent || '');
+    const tvOn = savedTv === '1' ? true : savedTv === '0' ? false : (tvUA || (window.matchMedia?.('(pointer:coarse)')?.matches && !(navigator.maxTouchPoints > 0)));
+    applyTv(tvOn, false);
+    // couch distance: a fresh TV opens with bigger text (a saved size still wins)
+    setFontsize(Number(ls('fontsize', tvOn ? 28 : 15)) || (tvOn ? 28 : 15));
     setQari(ls('qari', '3'));
     setTerjemah(ls('enableTerjemah', '1') === '1');
     setNomborArab(ls('nomborArab', '1') === '1');
@@ -113,6 +121,10 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       setHash(h);
     } else {
       history.replaceState(null, '', '#1_1');
+    }
+    if (tvOn && ls('tvHint', '') !== '1') {
+      lsSet('tvHint', '1');
+      showToast('Mod TV aktif — D-pad: navigasi · OK: pilih · Back: tutup');
     }
   }, [surahList]);
 
@@ -266,6 +278,77 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     setToast(msg);
     clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(''), 1900);
+  };
+
+  // ---------- TV remote / D-pad navigation ----------
+  const applyTv = (on, persist) => {
+    setTvMode(on);
+    document.documentElement.setAttribute('data-tv', on ? 'on' : 'off');
+    if (persist) lsSet('tvMode', on ? '1' : '0');
+  };
+
+  const visibleFocusables = (list) => list.filter((el) => {
+    if (el.disabled) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+
+  // spatial navigation scope: open verse menu > open modal > toolbar + popups
+  const focusableEls = () => {
+    const vm = document.querySelector('.vmenu');
+    if (vm) return visibleFocusables([...vm.querySelectorAll('button, a')]);
+    const ov = document.querySelector('.overlay.open');
+    if (ov) return visibleFocusables([...ov.querySelectorAll('button, select, input, a')]);
+    return visibleFocusables([
+      ...document.querySelectorAll('.nav button, .nav select, .page a, .wordpop button, .waqpop button'),
+    ]);
+  };
+
+  // D-pad move: nearest control in the pressed direction; aligned ones win
+  const moveFocus = (dir) => {
+    const els = focusableEls();
+    if (!els.length) return false;
+    const cur = document.activeElement && els.includes(document.activeElement) ? document.activeElement : null;
+    if (!cur) {
+      // nothing focused yet: start at the control nearest the viewport centre
+      const vcx = window.innerWidth / 2;
+      const vcy = window.innerHeight / 2;
+      let first = els[0];
+      let fd = Infinity;
+      els.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        const d = Math.hypot(r.left + r.width / 2 - vcx, r.top + r.height / 2 - vcy);
+        if (d < fd) { fd = d; first = el; }
+      });
+      first.focus();
+      first.scrollIntoView?.({ block: 'nearest' });
+      return true;
+    }
+    const cr = cur.getBoundingClientRect();
+    const cx = cr.left + cr.width / 2;
+    const cy = cr.top + cr.height / 2;
+    const horizontal = dir === 'left' || dir === 'right';
+    const toward = dir === 'left' || dir === 'up' ? -1 : 1;
+    let best = null;
+    let bestScore = Infinity;
+    els.forEach((el) => {
+      if (el === cur) return;
+      const r = el.getBoundingClientRect();
+      const ex = r.left + r.width / 2;
+      const ey = r.top + r.height / 2;
+      const axis = horizontal ? ex - cx : ey - cy;
+      if (axis * toward <= 0) return; // not in that direction
+      const perp = horizontal ? Math.abs(ey - cy) : Math.abs(ex - cx);
+      const overlap = horizontal
+        ? Math.min(cr.bottom, r.bottom) - Math.max(cr.top, r.top) // rows aligned
+        : Math.min(cr.right, r.right) - Math.max(cr.left, r.left); // columns aligned
+      const score = Math.abs(axis) + (overlap > 0 ? 0 : perp * 1.5);
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    if (!best) return false;
+    best.focus();
+    best.scrollIntoView?.({ block: 'nearest' });
+    return true;
   };
 
   // ---------- font ----------
@@ -567,21 +650,74 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   useEffect(() => {
     const onKey = (e) => {
       const tag = (e.target.tagName || '').toLowerCase();
-      if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-      if (document.querySelector('.overlay.open')) return;
-      if (e.key === 'ArrowDown') { e.preventDefault(); if (!audioRef.current) scrollLine(1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); if (!audioRef.current) scrollLine(-1); }
-      else if (e.key === ']') { e.preventDefault(); if (!audioRef.current) navigate(surah, Math.min(ayah + 1, ayatCount(surah))); }
+      // ---- remote BACK / Esc: close the top-most layer ----
+      // Android TV remotes surface as key 'GoBack', Chrome TV keyCode 4,
+      // webOS 461, Tizen 10009 — none of which a desktop keyboard sends.
+      const isBack = e.key === 'Escape' || e.key === 'GoBack' || e.keyCode === 4 || e.keyCode === 461 || e.keyCode === 10009;
+      if (isBack) {
+        if (tag !== 'select' && tag !== 'input') {
+          e.preventDefault();
+          if (e.key !== 'Escape' && !tvMode) applyTv(true, true); // remote key seen: TV mode on
+          if (wordPop) setWordPop(null);
+          else if (waqPop) setWaqPop(null);
+          else if (menu) setMenu(null);
+          else if (setOpen) setSetOpen(false);
+          else if (bmOpen) setBmOpen(false);
+        }
+        return;
+      }
+      // text forms keep native key handling
+      if (tag === 'input' || tag === 'textarea') return;
+      // ---- D-pad arrows ----
+      const dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+      // a collapsed <select> hands its arrows to focus travel — Enter still opens
+      // the native option picker, and once open the picker eats the keys itself
+      if (dir && tag === 'select') { e.preventDefault(); moveFocus(dir); return; }
+      if (tag === 'select') return;
+      if (dir) {
+        const focusedCtrl = document.activeElement && document.activeElement !== document.body
+          && document.activeElement.closest('button, select, a, input, label');
+        // focus-travel beats reading shortcuts whenever a control/popup holds the context
+        if (document.querySelector('.overlay.open') || menu || focusedCtrl) {
+          e.preventDefault();
+          moveFocus(dir);
+          return;
+        }
+        // reading mode: arrows scroll the mushaf / switch surah
+        if (e.key === 'ArrowDown') { e.preventDefault(); if (!audioRef.current) scrollLine(1); }
+        else if (e.key === 'ArrowUp') { e.preventDefault(); if (!audioRef.current) scrollLine(-1); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); navigate(Math.min(surah + 1, 114), 1); }
+        else if (e.key === 'ArrowLeft') { e.preventDefault(); navigate(Math.max(surah - 1, 1), 1); }
+        return;
+      }
+      // ---- OK with nothing focused: hand focus to the toolbar ----
+      if (e.key === 'Enter' || e.keyCode === 23) {
+        const focused = document.activeElement && document.activeElement !== document.body;
+        if (!focused && !document.querySelector('.overlay.open')) {
+          const first = document.querySelector('.nav select, .nav .btn');
+          if (first) { e.preventDefault(); first.focus(); }
+        }
+        return;
+      }
+      if (e.key === ']') { e.preventDefault(); if (!audioRef.current) navigate(surah, Math.min(ayah + 1, ayatCount(surah))); }
       else if (e.key === '[') { e.preventDefault(); if (!audioRef.current) navigate(surah, Math.max(ayah - 1, 1)); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); navigate(Math.min(surah + 1, 114), 1); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); navigate(Math.max(surah - 1, 1), 1); }
       else if (e.key === '+' || e.key === '=') { e.preventDefault(); setFontsize((f) => Math.min(f + STEP, MAXFS)); }
       else if (e.key === '-' || e.key === '_') { e.preventDefault(); setFontsize((f) => Math.max(f - STEP, MINFS)); }
-      else if (e.key === 'Escape') setMenu(null);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   });
+
+  // a just-opened modal greets the D-pad with focus on its close control
+  useEffect(() => {
+    if (!setOpen && !bmOpen) return;
+    const t = setTimeout(() => {
+      const panel = document.querySelector('.overlay.open .panel');
+      const el = panel?.querySelector('.xbtn') || panel?.querySelector('button, select, input');
+      el?.focus();
+    }, 80);
+    return () => clearTimeout(t);
+  }, [setOpen, bmOpen]);
 
   // ---------- resize remeasure ----------
   useEffect(() => {
@@ -813,7 +949,9 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       </main>
 
       <footer className="page">
-        <div className="kbd">↑ / ↓ skrol · [ / ] ayah · ← / → surah · + / − font · klik kata waqaf: hukum berhenti · klik kanan kata: terjemahan kata perkata</div>
+        <div className="kbd">{tvMode
+          ? 'Remote: ↑/↓ skrol · ←/→ surah · OK = fokus & pilih · Back = tutup'
+          : '↑ / ↓ skrol · [ / ] ayah · ← / → surah · + / − font · klik kata waqaf: hukum berhenti · klik kanan kata: terjemahan kata perkata'}</div>
         <div>sumbangan teks: <a href="https://tanzil.net" target="_blank" rel="noopener">tanzil.net</a> v1.2.2</div>
       </footer>
 
@@ -851,8 +989,8 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       {/* verse menu */}
       {menu && (
         <div className="vmenu" ref={popRef} style={{ left: menu.x, top: menu.y }} role="menu">
-          <a role="menuitem" onClick={() => { addBookmark(menu.surah, menu.ayah); setMenu(null); }}>🔖 Tambah Penanda</a>
-          <a role="menuitem" onClick={() => { const { surah: s, ayah: a } = menu; setMenu(null); stopAudio(); playChain(s, a); }}>▶ Bacakan Ayat</a>
+          <button type="button" role="menuitem" onClick={() => { addBookmark(menu.surah, menu.ayah); setMenu(null); }}>🔖 Tambah Penanda</button>
+          <button type="button" role="menuitem" onClick={() => { const { surah: s, ayah: a } = menu; setMenu(null); stopAudio(); playChain(s, a); }}>▶ Bacakan Ayat</button>
         </div>
       )}
 
@@ -952,9 +1090,13 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
               </select>
             </div>
 
-            {/* ---- app / PWA ---- */}
+            {/* ---- app / PWA / TV ---- */}
             <div className="set-sect">
               <div className="set-lbl">Aplikasi</div>
+              <div className="form-check">
+                <input id="cbTv" type="checkbox" checked={tvMode} onChange={(e) => applyTv(e.target.checked, true)} />
+                <label htmlFor="cbTv">Mod TV — navigasi remote (D-pad)</label>
+              </div>
               {installEvt ? (
                 <div className="install-row">
                   <button

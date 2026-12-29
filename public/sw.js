@@ -4,8 +4,9 @@ const CORE = [
   '/', '/manifest.json',
   '/data/quran.json', '/data/surah.json', '/data/taf.json',
   '/fonts/amiri-quran.woff2',
-  '/favicon.ico',
-  '/192.png', '/512.png',
+  '/icons/logo.svg', '/icons/favicon.ico',
+  '/icons/icon-192.png', '/icons/icon-512.png',
+  '/icons/icon-maskable-192.png', '/icons/icon-maskable-512.png',
 ];
 
 self.addEventListener('install', (e) => {

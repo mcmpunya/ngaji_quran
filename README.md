@@ -90,11 +90,21 @@ appear as sign-in buttons. `AUTH_PROVIDERS=google,github` can also limit the set
 - `NEXTAUTH_URL` must be the public origin for OAuth callbacks to work.
 - Bookmarks/prefs live in Postgres, so nothing is lost across deploys.
 
+## Android TV (Xiaomi etc.)
+
+The app is remote-ready: D-pad arrows scroll the mushaf / move focus between
+controls, `OK` activates, `Back` closes popups and modals (see
+[DEPLOY-ANDROID-TV.md](./DEPLOY-ANDROID-TV.md) for the full TV deployment guide —
+browser, sideloaded APK, or LAN host). TV mode is detected automatically and can
+be toggled in Tetapan → Aplikasi.
+
 ## Keyboard
 
 | Key | Action |
 | --- | --- |
 | `↑` / `↓` | move recitation band one line |
 | `[` / `]` | previous / next ayah |
-| `←` / `→` | previous / next surah |
+| `←` / `→` | previous / next surah (or move focus between controls — TV mode) |
 | `+` / `−` | font size (10–100px) |
+| `Enter` | focus the toolbar (TV mode) |
+| `Esc` / remote `Back` | close the top-most popup / modal |
