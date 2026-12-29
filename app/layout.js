@@ -13,8 +13,8 @@ export const metadata = {
   },
   icons: {
     icon: [
-      { url: '/icons/favicon.ico', sizes: '48x48' },
-      { url: '/icons/logo.svg', type: 'image/svg+xml' },
+      { url: '/favicon.ico', sizes: '48x48' },
+      { url: '/192.png', type: 'image/png' },
     ],
     apple: '/icons/icon-180.png',
   },
