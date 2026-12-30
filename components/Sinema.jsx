@@ -519,8 +519,18 @@ export default function Sinema({ quran, surahList, tafsir }) {
       <div className="veil" aria-hidden="true" />
 
       <header className="sin-head">
-        <div className="sin-name">{surahList.Arabic_Language[String(surah)]}</div>
-        <div className="sin-sub">{surahList.English_Translation[String(surah)] || ''} · ayat {toArab(ayah)} / {toArab(ayatCount(surah))}</div>
+        <div className="sin-name" dir="rtl">{surahList.Arabic_Language[String(surah)]}</div>
+        {/* each Arabic-digit number sits in its own <bdi> isolate: Arabic-
+            Indic digits are bidi-weak, so a bare "٦ / ٧" flips to "٧ / ٦"
+            even in an LTR line (the "/" between two AN runs takes R and the
+            whole block reverses). The isolates pin "current / total" order */}
+        <div className="sin-sub">
+          {surahList.English_Translation[String(surah)] || ''}
+          {' · ayat '}
+          <bdi>{toArab(ayah)}</bdi>
+          {' / '}
+          <bdi>{toArab(ayatCount(surah))}</bdi>
+        </div>
       </header>
 
       <main className="stage">

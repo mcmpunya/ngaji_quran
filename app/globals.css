@@ -500,6 +500,12 @@ footer.page .kbd { direction: ltr; display: inline-block; }
   position: fixed; inset: 0; z-index: 500; overflow: hidden;
   background: #000; color: #f2f6f9;
   display: flex; flex-direction: column;
+  /* the ROOT document is dir=rtl (for the mushaf's Arabic flow) — this page
+     is a Malay UI, so pin it LTR: without this the header line "The Opening ·
+     ayat ٦ / ٧" renders fully reversed and the control-bar flex row mirrors
+     (next ends up LEFT of play). Arabic blocks inside keep their own
+     dir="rtl" (the ayat <p>) or font-level RTL runs (the surah name) */
+  direction: ltr;
 }
 
 /* YouTube layer scaled to COVER the viewport (panoramic):

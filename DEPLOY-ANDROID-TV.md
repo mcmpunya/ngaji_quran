@@ -113,6 +113,15 @@ HTTPS, but reading, audio and local bookmarks all work).
   surah the same way. The chain only stops when Surah 114 finishes the whole
   mushaf (a "Khatam" toast — press Main to start over), when you pause it,
   or when you pick another surah from the select.
+- **Sinema header and control bar render left-to-right** (fixed an RTL bug):
+  the app's root document is `dir="rtl"` (for the mushaf's Arabic flow), which
+  used to leak into Sinema — the header line "The Opening · ayat ٦ / ٧"
+  rendered fully reversed ("٧ / ٦ ayat · The Opening") and the control bar
+  mirrored (the next-ayat button sat LEFT of play). The Sinema page now pins
+  `direction: ltr`, and each Arabic-digit number in the counter sits in its
+  own `<bdi>` isolate — Arabic-Indic digits are bidi-weak, so a bare
+  "٦ / ٧" flips to "٧ / ٦" even in an LTR line. The Arabic ayat and surah
+  name keep their right-to-left rendering.
 - **Sign-in on a TV is painful** (typing an email with a remote). Use the app as a
   guest — bookmarks are kept locally on the TV. Sign in on your phone/laptop if
   you want the synced collection there.
