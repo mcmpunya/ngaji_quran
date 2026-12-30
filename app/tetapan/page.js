@@ -15,6 +15,7 @@ import { QARIS } from '../../lib/qaris';
 import { VIDEOS, parseYT } from '../../lib/cinema';
 
 const MINFS = 10, MAXFS = 100, STEP = 5;
+const TR_SIZES = [['kecil', 'Kecil'], ['sedang', 'Sedang'], ['besar', 'Besar']];
 
 export default function TetapanPage() {
   const ls = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
@@ -33,6 +34,7 @@ export default function TetapanPage() {
   const [videoId, setVideoId] = useState(VIDEOS[0][0]);
   const [customUrl, setCustomUrl] = useState('');
   const [ytSound, setYtSound] = useState(false);
+  const [trSize, setTrSize] = useState('sedang'); // sinema translation size
   const [installEvt, setInstallEvt] = useState(null);
   const [installed, setInstalled] = useState(false);
   const [toast, setToast] = useState('');
@@ -55,6 +57,8 @@ export default function TetapanPage() {
     setTema(['gelap', 'warisan'].includes(t) ? t : 'cerah');
     setTvMode(ls('tvMode', '') === '1');
     setYtSound(ls('cinemaYtSound', '0') === '1');
+    const ts = ls('cinemaTrSize', 'sedang');
+    if (TR_SIZES.some(([v]) => v === ts)) setTrSize(ts);
     const v = parseYT(ls('cinemaVideo', ''));
     if (v) setVideoId(v);
 
@@ -224,6 +228,16 @@ export default function TetapanPage() {
             aria-label="Pautan YouTube tersuai"
           />
           <button className="btn" type="button" onClick={applyCustom} title="Guna pautan ini sebagai latar">Set</button>
+        </div>
+        {/* sinema translation size — read by /sinema on mount (auto-fit caps
+            at a preset share of the window height, so longer text still fits) */}
+        <div className="set-lbl sub">Saiz terjemahan sinema</div>
+        <div className="seg" role="radiogroup" aria-label="Saiz terjemahan sinema">
+          {TR_SIZES.map(([v, n]) => (
+            <button key={v} type="button" className={trSize === v ? 'on' : ''} aria-pressed={trSize === v} onClick={() => { setTrSize(v); lsSet('cinemaTrSize', v); }}>
+              <span aria-hidden="true" style={{ fontSize: v === 'kecil' ? 12 : v === 'sedang' ? 15 : 18 }}>{n}</span>
+            </button>
+          ))}
         </div>
         <div className="form-check">
           <input id="cbYt" type="checkbox" checked={ytSound} onChange={(e) => { setYtSound(e.target.checked); lsSet('cinemaYtSound', e.target.checked ? '1' : '0'); }} />

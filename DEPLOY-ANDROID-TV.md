@@ -82,17 +82,37 @@ HTTPS, but reading, audio and local bookmarks all work).
 ## Tips for TV use
 
 - **Getting to Sinema / Tetapan needs no URL typing**: the mushaf toolbar has
-  labeled **Sinema** and **Tetapan** buttons (Sinema opens at the surah you're
-  reading); Sinema's bottom bar also links back to the mushaf and to Tetapan.
+  **Sinema** (film-strip icon) and **Tetapan** (gear icon) buttons — icon-only
+  by design; hover focus announces the name, and Sinema opens at the surah
+  you're reading. Sinema's bottom bar also links back to the mushaf and to Tetapan.
 - **Settings are a standard page** (`/tetapan`), not a popup — the D-pad walks
   its rows like any web page, and the browser auto-scrolls the focused row
   into view. All app settings live there: account, mushaf, tema, qari, the
-  cinema video background / custom YouTube link / video sound, TV mode, PWA.
+  cinema video background / custom YouTube link / video sound / translation
+  size, TV mode, PWA.
 - **The Sinema bottom bar auto-hides** after ~3s of idle (it's a design
   element, not a scrollbar). Move the mouse — or press any key on the
   remote — to summon it; while you're navigating inside it with the D-pad it
   stays visible. The bar holds the playback essentials only: back, surah,
-  video selection, prev / play / next, tetapan.
+  video selection, prev / play / next, tetapan. There is no progress line and
+  no help-text row — both removed (the thin progress line above the buttons
+  re-animated on every ayat and read as a flash during recitation); the header
+  shows the ayat counter instead.
+- **Sinema recitation opens with the basmalah** (except Al-Fatihah, whose
+  ayah 1 IS the basmalah, and At-Taubah, which carries none): the qari's own
+  1:1 recitation plays first as a full-screen card with its translation,
+  then the chain flows into the surah's ayah 1. Each ayat ends with the same
+  framed ayah-number medallion the mushaf uses (Arabic digits centred in the
+  ۝ ornament). Translation size is set on Tetapan → Sinema → Saiz terjemahan
+  (Kecil/Sedang/Besar; Sedang is the new, larger default) — the auto-fit still
+  shrinks long translations to fit.
+- **When a surah's last ayat ends, the narration auto-loads and plays the next
+  surah** — basmalah prelude included (At-Taubah exempt) — with a small toast
+  ("Surah selesai — sambung al-Falaq") and the header / URL hash following
+  along. Pressing `→` on the last ayat while reciting rolls into the next
+  surah the same way. The chain only stops when Surah 114 finishes the whole
+  mushaf (a "Khatam" toast — press Main to start over), when you pause it,
+  or when you pick another surah from the select.
 - **Sign-in on a TV is painful** (typing an email with a remote). Use the app as a
   guest — bookmarks are kept locally on the TV. Sign in on your phone/laptop if
   you want the synced collection there.

@@ -15,6 +15,11 @@
 //
 // Remote / D-pad: OK = play/pause, ← → = prev/next ayat, ↑/↓ = scroll a long
 // ayat then the control bar, Back = back to the mushaf.
+//
+// The chain never stops on its own: when a surah's last ayat ends the
+// narration AUTO-ADVANCES into the next surah (basmalah prelude included,
+// At-Taubah excepted) until Surah 114 closes the mushaf (khatam) — or the
+// user pauses / navigates away. Surah switching from the select stops it.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { QARI_URLS } from '../lib/qaris';
@@ -26,6 +31,11 @@ const pad3 = (n) => String(n).padStart(3, '0');
 
 const MIN_FS_AR = 11; // smallest Arabic font — below this the (hidden) box scroll takes over
 const MIN_FS_TR = 11; // smallest translation font
+
+// translation size presets (vh share) — set on /tetapan, default Sedang.
+// The old fixed cap was vh*0.033 (~24px on a 720p TV) — too small from the
+// couch; Sedang now opens ~40% bigger and Besar doubles it.
+const TR_CAPS = { kecil: 0.034, sedang: 0.047, besar: 0.062 };
 
 export default function Sinema({ quran, surahList, tafsir }) {
   const ls = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
@@ -40,7 +50,7 @@ export default function Sinema({ quran, surahList, tafsir }) {
 
   const [surah, setSurah] = useState(1);
   const [ayah, setAyah] = useState(1);
-  const [chain, setChain] = useState(null);      // {surah, ayah} while reciting
+  const [chain, setChain] = useState(null);      // {surah, ayah} while reciting (ayah 0 = basmalah prelude)
   const [paused, setPaused] = useState(false);   // audio suspended (chain kept)
   const [qari, setQari] = useState('3');         // set on /tetapan — read-only here
   const [videoId, setVideoId] = useState(VIDEOS[0][0]);
@@ -48,6 +58,8 @@ export default function Sinema({ quran, surahList, tafsir }) {
   const [ytSound, setYtSound] = useState(false);  // toggled on /tetapan
   const [barOn, setBarOn] = useState(true);       // control bar visibility (idle-hides)
   const [toast, setToast] = useState('');
+  const [bism, setBism] = useState(false);       // reciting the opening basmalah (prelude)
+  const [trSize, setTrSize] = useState('sedang'); // translation size — set on /tetapan
 
   const ayBoxRef = useRef(null);   // fixed-height Arabic box (the fit target)
   const ayRef = useRef(null);
@@ -66,6 +78,8 @@ export default function Sinema({ quran, surahList, tafsir }) {
   const wdStuck = useRef(0);      // watchdog: frozen-clock samples in a row
   const wdReloads = useRef(0);    // watchdog: stream reloads already tried
   const ytErrs = useRef(0);       // consecutive loadVideoById errors
+  const audioGen = useRef(0);     // audio stream generation — stale error guard
+  const trSizeRef = useRef('sedang'); // mirror of trSize for the fit closure
 
   const showToast = useCallback((m) => {
     setToast(m);
@@ -76,7 +90,8 @@ export default function Sinema({ quran, surahList, tafsir }) {
   const BASMALAH = quran[0][0].text;
 
   // ayah 1 of non-1/9 surahs carries the basmalah prefix in the source text —
-  // strip it so the big-screen ayat shows its own words only
+  // strip it so the big-screen ayat shows its own words only (the basmalah is
+  // recited as its own opening card — the ayah-0 prelude in playFrom)
   const ayatText = useMemo(() => {
     const item = quran[surah - 1][ayah - 1];
     if (!item) return '';
@@ -84,7 +99,8 @@ export default function Sinema({ quran, surahList, tafsir }) {
     if (ayah === 1 && surah !== 1 && surah !== 9 && t.indexOf(BASMALAH) === 0) t = t.slice(BASMALAH.length).trim();
     return t;
   }, [quran, surah, ayah, BASMALAH]);
-  const terjemahText = useMemo(() => tafOf(surah, ayah), [tafOf, surah, ayah]);
+  // during the basmalah prelude the translation is the basmalah's own (1:1)
+  const terjemahText = useMemo(() => (bism ? tafOf(1, 1) : tafOf(surah, ayah)), [tafOf, surah, ayah, bism]);
 
   // ---------- init ----------
   useEffect(() => {
@@ -96,6 +112,8 @@ export default function Sinema({ quran, surahList, tafsir }) {
     setQari(ls('qari', '3'));
     setTerjemah(ls('enableTerjemah', '1') === '1');
     setYtSound(ls('cinemaYtSound', '0') === '1');
+    const sz = ls('cinemaTrSize', 'sedang');
+    if (TR_CAPS[sz]) { setTrSize(sz); trSizeRef.current = sz; }
     const v = parseYT(ls('cinemaVideo', ''));
     if (v) setVideoId(v);
   }, [ayatCount]);
@@ -149,10 +167,10 @@ export default function Sinema({ quran, surahList, tafsir }) {
     };
     const vw = window.innerWidth || 1280; const vh = window.innerHeight || 720;
     fitText(ayRef.current, ayBoxRef.current, Math.round(Math.min(vw * 0.105, vh * 0.155, 170)), MIN_FS_AR);
-    fitText(trRef.current, trBoxRef.current, Math.round(vh * 0.033), MIN_FS_TR);
+    fitText(trRef.current, trBoxRef.current, Math.round(vh * (TR_CAPS[trSizeRef.current] || 0.047)), MIN_FS_TR);
   }, []);
 
-  useLayoutEffect(() => { fitAll(); }, [ayatText, terjemahText, terjemah, fitAll]);
+  useLayoutEffect(() => { fitAll(); }, [ayatText, terjemahText, terjemah, bism, fitAll]);
   useEffect(() => {
     let dead = false;
     const later = () => { if (!dead) fitAll(); };
@@ -303,15 +321,11 @@ export default function Sinema({ quran, surahList, tafsir }) {
   // reused for every ayat — TV WebViews (TV Bro, Android TV) only let the
   // element the user's gesture started keep playing, so re-creating Audio()
   // per ayat died after ayat 1 there.
-  const playFrom = useCallback((s, a) => {
-    if (a > ayatCount(s)) {
-      chainRef.current = null; setChain(null); setPaused(false);
-      showToast('Surah selesai — tekan Main untuk ulang');
-      return;
-    }
-    setSurah(s); setAyah(a);
-    chainRef.current = { surah: s, ayah: a };
-    setChain({ surah: s, ayah: a }); setPaused(false);
+  // startAudio loads one stream into that element; a generation counter
+  // stops a late error event from retrying a stream the user navigated
+  // away from (the old guard compared chain.ayah, which the basmalah
+  // prelude — ayah 0 — would have tripped).
+  const startAudio = useCallback((src, onEnded) => {
     let audio = audioElRef.current;
     if (!audio) {
       audio = new Audio(); audio.preload = 'auto';
@@ -326,19 +340,62 @@ export default function Sinema({ quran, surahList, tafsir }) {
       });
       audioElRef.current = audio;
     }
+    const gen = ++audioGen.current;
     let retried = false;
-    audio.onended = () => playFrom(s, a + 1);
+    audio.onended = onEnded;
     audio.onerror = () => {
-      if (chainRef.current?.ayah !== a) return;
+      if (gen !== audioGen.current) return;
       if (retried) { showToast('Audio gagal dimuatkan — semak sambungan'); return; }
       retried = true; audio.load();
       const rp = audio.play(); if (rp?.catch) rp.catch(() => {});
     };
-    audio.src = `${QARI_URLS[qari]}${pad3(s)}${pad3(a)}.mp3`;
+    audio.src = src;
     audio.load();
     const p = audio.play();
     if (p?.catch) p.catch(() => showToast('Audio gagal dimuatkan — semak sambungan'));
-  }, [qari, ayatCount, showToast]);
+  }, [showToast]);
+
+  // playFrom plays ONE step of the chain. Ayah 0 is the BASMALAH prelude —
+  // narration of every surah EXCEPT Al-Fatihah (its ayah 1 IS the basmalah)
+  // and At-Taubah (the mushaf carries none there) opens with the qari's own
+  // 1:1, shown full-screen with its translation, then flowing into ayah 1.
+  // When a surah's last ayat ends the chain does NOT stop: it rolls straight
+  // into the NEXT surah (prelude included) — the narration keeps running
+  // until the user pauses it or Surah 114 ends the mushaf (then: khatam).
+  const playFrom = useCallback((s, a) => {
+    if (a > ayatCount(s)) {
+      const ns = s + 1;
+      if (ns <= 114) {
+        // narration finished — auto-load and play the next surah
+        showToast(`Surah selesai — sambung ${surahList.Anglicized_Name[String(ns)] || `surah ${ns}`}`);
+        playFrom(ns, ns === 9 ? 1 : 0); // at-Taubah opens without the basmalah
+        return;
+      }
+      chainRef.current = null; setChain(null); setPaused(false); setBism(false);
+      const a = audioElRef.current;
+      if (a) { a.onended = null; a.onerror = null; } // dead chain: no re-entry, no late error toast
+      audioGen.current++;
+      showToast('Khatam — tekan Main untuk ulang');
+      return;
+    }
+    const isBism = a === 0;
+    setSurah(s); setAyah(isBism ? 1 : a);
+    chainRef.current = { surah: s, ayah: a };
+    setChain({ surah: s, ayah: a }); setPaused(false); setBism(isBism);
+    const src = isBism ? `${QARI_URLS[qari]}001001.mp3` : `${QARI_URLS[qari]}${pad3(s)}${pad3(a)}.mp3`;
+    startAudio(src, isBism ? () => { setBism(false); playFrom(s, 1); } : () => playFrom(s, a + 1));
+  }, [qari, ayatCount, surahList, showToast, startAudio]);
+
+  // entry point for starting a FRESH chain from the UI (Main button, ← →):
+  // ayah 1 of a non-1/9 surah opens with the basmalah prelude (chain ayah 0)
+  const playStart = (s, a) => {
+    if (a === 1 && s !== 1 && s !== 9) playFrom(s, 0);
+    else playFrom(s, a);
+  };
+
+  // any stop path (surah switch, navigation without play, chain end) clears
+  // the prelude card too
+  useEffect(() => { if (!chain) setBism(false); }, [chain]);
 
   const onMain = () => { // play / pause / resume
     const a = audioElRef.current;
@@ -347,14 +404,20 @@ export default function Sinema({ quran, surahList, tafsir }) {
       else a.pause();
       return;
     }
-    playFrom(surah, ayah);
+    playStart(surah, ayah);
   };
 
   const gotoAyah = (a2, play) => {
     const s = surah;
+    if (a2 > ayatCount(s)) {
+      // past the last ayat: while RECITING roll into the next surah (same as
+      // the auto-advance after the last ayat ends); while browsing stay put
+      if (play && s < 114) { playStart(s + 1, 1); return; }
+      return;
+    }
     const na = Math.max(1, Math.min(a2, ayatCount(s)));
     setAyah(na);
-    if (play) playFrom(s, na);
+    if (play) playStart(s, na);
     else { chainRef.current = null; setChain(null); }
   };
 
@@ -363,7 +426,7 @@ export default function Sinema({ quran, surahList, tafsir }) {
     setSurah(s2); setAyah(1);
     if (chainRef.current) { // switching surah stops the recitation (reader parity)
       const a = audioElRef.current;
-      if (a) { a.pause(); a.onended = null; a.onerror = null; }
+      if (a) { a.pause(); a.onended = null; a.onerror = null; audioGen.current++; }
       chainRef.current = null; setChain(null);
     }
   };
@@ -449,8 +512,6 @@ export default function Sinema({ quran, surahList, tafsir }) {
     return () => document.removeEventListener('keydown', onKey);
   });
 
-  const prog = ayatCount(surah) ? (ayah / ayatCount(surah)) * 100 : 0;
-
   return (
     <div className="sinema">
       {/* YouTube layer, scaled to COVER the viewport like a panorama */}
@@ -464,19 +525,32 @@ export default function Sinema({ quran, surahList, tafsir }) {
 
       <main className="stage">
         <div className="ayat-box" ref={ayBoxRef}>
-          <p className="ayat" ref={ayRef} key={`${surah}_${ayah}`} dir="rtl">{ayatText}</p>
+          {/* bism = the basmalah prelude card (no ayah-number frame — it is not
+              an ayah of this surah); otherwise the ayat ends with the SAME
+              ornament the mushaf uses: ۝ + Arabic digits, composed by the
+              font into a framed medallion with the number centred */}
+          {bism ? (
+            <p className="ayat" ref={ayRef} key={`bism_${surah}`} dir="rtl">{BASMALAH}</p>
+          ) : (
+            <p className="ayat" ref={ayRef} key={`${surah}_${ayah}`} dir="rtl">
+              {ayatText}
+              <span className="ayatmark" aria-hidden="true">۝{toArab(ayah)}</span>
+            </p>
+          )}
         </div>
         {terjemah && (
           <div className="terj-box" ref={trBoxRef} dir="ltr">
-            <p className="terj" ref={trRef} key={`t${surah}_${ayah}`}>{terjemahText}</p>
+            <p className="terj" ref={trRef} key={`t${bism ? 'bism' : `${surah}_${ayah}`}`}>{terjemahText}</p>
           </div>
         )}
       </main>
 
       {/* the playback essentials only — surah, video, prev/play/next, tetapan.
-          Everything else lives on /tetapan. Auto-hides when idle (see pokeBar) */}
+          Everything else lives on /tetapan. Auto-hides when idle (see pokeBar).
+          No progress line (the thin bar above the buttons re-animated on every
+          ayat and read as a flash — the header already shows ayat X / Y) and
+          no help-text row, per user request */}
       <footer className={`cbar${barOn ? '' : ' off'}`}>
-        <div className="prog" aria-hidden="true"><i style={{ width: `${prog}%` }} /></div>
         <div className="cbar-row">
           <a className="cbtn" href="/" title="Kembali ke mushaf (Back / Esc)" aria-label="Kembali ke mushaf">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11l9-8 9 8M6 10v10h12V10" /></svg>
@@ -507,7 +581,6 @@ export default function Sinema({ quran, surahList, tafsir }) {
             </svg>
           </a>
         </div>
-        <div className="sin-hint">OK: main-jeda · ← →: ayat · ↑: kawalan · gerak tetikus: kawalan · Back: mushaf</div>
       </footer>
 
       {toast && <div className="sin-toast" role="status">{toast}</div>}

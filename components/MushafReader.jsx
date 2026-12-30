@@ -907,13 +907,13 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
           </svg>
         </IconBtn>
         {/* Tetapan as a standard PAGE — popups + inner scrollbars are hostile
-            to a TV remote (user report); the D-pad walks a plain page fine */}
+            to a TV remote (user report); the D-pad walks a plain page fine.
+            Icon-only per user request — the label lives in title/aria-label */}
         <a className="btn" href="/tetapan" title="Tetapan — mushaf, sinema, TV" aria-label="Tetapan">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <circle cx="12" cy="12" r="3" />
             <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" />
           </svg>
-          <span className="btxt">Tetapan</span>
         </a>
         <IconBtn title={playingAyah ? 'Henti bacaan' : 'Baca surah'} label={playingAyah ? 'Henti bacaan' : 'Baca surah'} onClick={reciteSurah}>
           {playingAyah
@@ -922,14 +922,13 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
         </IconBtn>
 
         {/* sinema mode: ayat-by-ayat recitation over a YouTube video background.
-            LABELED (not icon-only): a bare icon was easy to miss on TV — the user
-            reported "no sinema link". It opens at the surah being read. */}
+            Icon-only per user request (word removed); the tooltip/aria-label
+            still names it, and it opens at the surah being read. */}
         <a className="btn" href={`/sinema#${surah}_1`} title="Mod sinema — bacaan berlatar video" aria-label="Mod sinema">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
             <rect x="3" y="5" width="18" height="14" rx="2" />
             <path d="M7 5v14M17 5v14" />
           </svg>
-          <span className="btxt">Sinema</span>
         </a>
 
       </nav>
