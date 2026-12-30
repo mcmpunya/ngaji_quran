@@ -4,14 +4,14 @@ The app ships with a **TV mode** that works with the D-pad remote:
 
 | Remote key | What it does |
 | --- | --- |
-| `↑` / `↓` | scroll the mushaf one line at a time |
-| `←` / `→` | previous / next surah (reading mode) — or move the focus ring between toolbar buttons / modal controls |
-| `OK` / `Enter` | activate the focused button; from a blank screen it focuses the toolbar so you can reach Settings, Bookmarks, Play, etc. |
-| `Back` | close the top-most layer: word popup → waqaf popup → verse menu → Settings → Bookmarks |
+| `↑` / `↓` | scroll the mushaf one line at a time; in Sinema, scroll a long ayat then the control bar |
+| `←` / `→` | previous / next surah (reading mode) — or move the focus ring between toolbar buttons / modal controls; in Sinema, previous / next ayat |
+| `OK` / `Enter` | activate the focused button; from a blank screen it focuses the toolbar so you can reach Tetapan, Bookmarks, Play, Sinema, etc.; in Sinema it plays/pauses the recitation |
+| `Back` | close the top-most layer: word popup → waqaf popup → verse menu → Bookmarks; in Sinema, back to the mushaf |
 
 TV mode turns itself on automatically (Android TV user-agent, or "coarse pointer with
 no touchscreen" heuristics), or the first time a remote-only key arrives. It can also
-be toggled manually: **Tetapan → Aplikasi → "Mod TV — navigasi remote (D-pad)"**.
+be toggled manually: **Tetapan (page) → Aplikasi → "Mod TV — navigasi remote (D-pad)"**.
 In TV mode controls are enlarged and every focused control gets a big cyan focus
 ring, and a fresh TV opens at 28px mushaf text (couch-friendly) instead of 15px.
 
@@ -81,6 +81,18 @@ HTTPS, but reading, audio and local bookmarks all work).
 
 ## Tips for TV use
 
+- **Getting to Sinema / Tetapan needs no URL typing**: the mushaf toolbar has
+  labeled **Sinema** and **Tetapan** buttons (Sinema opens at the surah you're
+  reading); Sinema's bottom bar also links back to the mushaf and to Tetapan.
+- **Settings are a standard page** (`/tetapan`), not a popup — the D-pad walks
+  its rows like any web page, and the browser auto-scrolls the focused row
+  into view. All app settings live there: account, mushaf, tema, qari, the
+  cinema video background / custom YouTube link / video sound, TV mode, PWA.
+- **The Sinema bottom bar auto-hides** after ~3s of idle (it's a design
+  element, not a scrollbar). Move the mouse — or press any key on the
+  remote — to summon it; while you're navigating inside it with the D-pad it
+  stays visible. The bar holds the playback essentials only: back, surah,
+  video selection, prev / play / next, tetapan.
 - **Sign-in on a TV is painful** (typing an email with a remote). Use the app as a
   guest — bookmarks are kept locally on the TV. Sign in on your phone/laptop if
   you want the synced collection there.
@@ -100,5 +112,6 @@ HTTPS, but reading, audio and local bookmarks all work).
 | Audio plays the first ayat, then stops | Fixed in the current build: playback now reuses one gesture-unlocked `<audio>` element (TV WebViews — TV Bro, Android TV — only let the element the user started keep playing; desktop Chrome unlocks the whole site, which is why it worked there). Pull the latest code and redeploy, then reload the page in TV Bro |
 | Sinema: harakat (baris) show red and are hard to read over the video | The `Amiri Quran` webfont is the "Colored" build — its red vowel marks are baked into the font's colour layers and no CSS colour can override them. Sinema now loads the plain build (`amiri-quran-plain.woff2`, family `Amiri Quran Putih`) so letters AND baris render plain white, with the dark veil + a soft drop shadow for readability — no card behind the text. The mushaf reader keeps the coloured build on purpose (classic red-mark mushaf look) |
 | Sinema: a scrollbar appears on long ayat | The scrollbar is hidden by design (`scrollbar-width: none` + `::-webkit-scrollbar { display: none }`); the font auto-fit also shrinks further now (down to 11px) so almost every ayat fits the window. If the very longest ayat (2:282) still runs past the box, mouse wheel or ↑/↓ on the remote scrolls it — invisibly |
+| Sinema: background video plays a few seconds then freezes / "fails to load" | Fixed in the current build. The old player was fire-and-forget — one `playVideo()` call and nothing watched it afterwards, so any hiccup on a TV WebView killed it silently. The page now runs a watchdog that samples the player every 4 s and self-heals: autoplay refused / paused (Android audio focus steals the iframe when the qari `<audio>` starts) / ended → (re)started; "playing" but the clock frozen → stream reloaded, and after 3 failed reloads or a load error the background auto-rotates to the next video (with a toast). Quality is no longer forced to 1080p — forced-hd1080 was the classic cause of "few seconds then stall" on a TV link, so YouTube now adapts to the available bandwidth. The video keeps looping for as long as the recitation runs. To inspect the live player on the TV (remote debugging), run in the console: `window.__sinema.yt.current.getPlayerState()` (1 = playing, 2 = paused, 3 = buffering, 0 = ended, -1 = unstarted) and `getCurrentTime()` |
 | Audio won't play at all | Check the TV's clock/NTP (TLS needs correct time) and that the TV can reach everyayah.com |
 | Remote keys do nothing at all | Some TV browsers swallow key events; TV Bro and Chrome/WebView-based shells pass them through |

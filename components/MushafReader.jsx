@@ -1,8 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { signIn, signOut, useSession } from 'next-auth/react';
-import { QARI_URLS, QARIS } from '../lib/qaris';
+import { useSession } from 'next-auth/react';
+import { QARI_URLS } from '../lib/qaris';
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const MAXFS = 100, MINFS = 10, STEP = 5;
@@ -52,8 +52,6 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   const [terjemah, setTerjemah] = useState(true);
   const [nomborArab, setNomborArab] = useState(true);
   const [perbaris, setPerbaris] = useState(false); // one ayat per line (block layout)
-  const [tema, setTema] = useState('cerah'); // 'cerah' | 'gelap' | 'warisan'
-  const [installEvt, setInstallEvt] = useState(null); // PWA beforeinstallprompt
   const [tvMode, setTvMode] = useState(false);   // Android TV / D-pad remote mode
 
   // ---------- reader state ----------
@@ -72,7 +70,6 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   const [wordPop, setWordPop] = useState(null); // {x, y, word, translit, ms, en, ref, ayahText}
   const [waqPop, setWaqPop] = useState(null);  // {x, y, sign, name, ms} waqaf-rule explainer
   const [bmOpen, setBmOpen] = useState(false);
-  const [setOpen, setSetOpen] = useState(false);
   const [bookmarks, setBookmarks] = useState([]);
   const [syncFailed, setSyncFailed] = useState(false); // signed in but DB unreachable
 
@@ -100,9 +97,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
     setTerjemah(ls('enableTerjemah', '1') === '1');
     setNomborArab(ls('nomborArab', '1') === '1');
     setPerbaris(ls('perbaris', '0') === '1');
-    const t = ls('tema', 'cerah');
-    setTema(['gelap', 'warisan'].includes(t) ? t : 'cerah');
-    document.documentElement.setAttribute('data-theme', t);
+    document.documentElement.setAttribute('data-theme', ls('tema', 'cerah'));
     const h = (location.hash || '').replace('#', '');
     const p = h.split('_').map(Number);
     if (p.length === 2 && p[0] >= 1 && p[0] <= 114 && p[1] >= 1 && p[1] <= Number(surahList.ayat_count[String(p[0])])) {
@@ -115,31 +110,6 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       showToast('Mod TV aktif — D-pad: navigasi · OK: pilih · Back: tutup');
     }
   }, [surahList]);
-
-  const applyTema = (t) => {
-    setTema(t);
-    lsSet('tema', t);
-    document.documentElement.setAttribute('data-theme', t);
-  };
-
-  // ---------- PWA: capture install prompt for the Settings button ----------
-  useEffect(() => {
-    const onPrompt = (e) => {
-      e.preventDefault();
-      setInstallEvt(e);
-    };
-    window.addEventListener('beforeinstallprompt', onPrompt);
-    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
-  }, []);
-  const [installed, setInstalled] = useState(false);
-  useEffect(() => {
-    const standalone = window.matchMedia?.('(display-mode: standalone)')?.matches
-      || navigator.standalone === true;
-    setInstalled(Boolean(standalone));
-    const onInstalled = () => { setInstalled(true); setInstallEvt(null); };
-    window.addEventListener('appinstalled', onInstalled);
-    return () => window.removeEventListener('appinstalled', onInstalled);
-  }, []);
 
   // ---------- bookmarks: local mirror, server sync when signed in ----------
   const localBms = () => {
@@ -677,7 +647,6 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
           if (wordPop) setWordPop(null);
           else if (waqPop) setWaqPop(null);
           else if (menu) setMenu(null);
-          else if (setOpen) setSetOpen(false);
           else if (bmOpen) setBmOpen(false);
         }
         return;
@@ -726,14 +695,14 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
 
   // a just-opened modal greets the D-pad with focus on its close control
   useEffect(() => {
-    if (!setOpen && !bmOpen) return;
+    if (!bmOpen) return;
     const t = setTimeout(() => {
       const panel = document.querySelector('.overlay.open .panel');
       const el = panel?.querySelector('.xbtn') || panel?.querySelector('button, select, input');
       el?.focus();
     }, 80);
     return () => clearTimeout(t);
-  }, [setOpen, bmOpen]);
+  }, [bmOpen]);
 
   // ---------- resize remeasure ----------
   useEffect(() => {
@@ -937,24 +906,30 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
             <path d="M6 3h12v18l-6-4-6 4z" />
           </svg>
         </IconBtn>
-        <IconBtn title="Tetapan" label="Tetapan" onClick={() => setSetOpen(true)}>
+        {/* Tetapan as a standard PAGE — popups + inner scrollbars are hostile
+            to a TV remote (user report); the D-pad walks a plain page fine */}
+        <a className="btn" href="/tetapan" title="Tetapan — mushaf, sinema, TV" aria-label="Tetapan">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
             <circle cx="12" cy="12" r="3" />
             <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" />
           </svg>
-        </IconBtn>
+          <span className="btxt">Tetapan</span>
+        </a>
         <IconBtn title={playingAyah ? 'Henti bacaan' : 'Baca surah'} label={playingAyah ? 'Henti bacaan' : 'Baca surah'} onClick={reciteSurah}>
           {playingAyah
             ? <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
             : <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M8 5v14l11-7z" /></svg>}
         </IconBtn>
 
-        {/* sinema mode: ayat-by-ayat recitation over a YouTube video background */}
-        <a className="btn" href="/sinema" title="Mod sinema — bacaan berlatar video" aria-label="Mod sinema">
+        {/* sinema mode: ayat-by-ayat recitation over a YouTube video background.
+            LABELED (not icon-only): a bare icon was easy to miss on TV — the user
+            reported "no sinema link". It opens at the surah being read. */}
+        <a className="btn" href={`/sinema#${surah}_1`} title="Mod sinema — bacaan berlatar video" aria-label="Mod sinema">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
             <rect x="3" y="5" width="18" height="14" rx="2" />
             <path d="M7 5v14M17 5v14" />
           </svg>
+          <span className="btxt">Sinema</span>
         </a>
 
       </nav>
@@ -1018,133 +993,8 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
         </div>
       )}
 
-      {/* settings modal */}
-      <div className={`overlay${setOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Tetapan"
-        onClick={(e) => { if (e.target.classList.contains('overlay')) setSetOpen(false); }}>
-        <div className="panel">
-          <header>
-            <span className="title">Tetapan</span>
-            <button className="xbtn" type="button" onClick={() => setSetOpen(false)}>&times;</button>
-          </header>
-          <div className="panel-body">
-            {/* ---- account: sign-in lives here, not in the nav ---- */}
-            <div className="set-sect">
-              <div className="set-lbl">Akaun</div>
-              {signedIn ? (
-                <div className="acct">
-                  {session.user.image && <img className="avatar" src={session.user.image} alt="" />}
-                  <span className="who">{session.user.name || session.user.email}</span>
-                  <button className="btn-danger" type="button" onClick={() => signOut()}>Keluar</button>
-                </div>
-              ) : (
-                <div className="oauth">
-                  <button className="oauth-btn google" type="button" onClick={() => signIn('google')}>
-                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                      <path fill="#4285F4" d="M23.5 12.3c0-.9-.1-1.5-.2-2.2H12v4.3h6.5c-.1 1.1-.8 2.7-2.4 3.8l-.1.1 2.3 1.8.2.1c1.9-1.8 3-4.4 3-7.9z"/>
-                      <path fill="#34A853" d="M12 24c3.2 0 5.9-1.1 7.9-2.9l-3.7-2.9c-1 .7-2.4 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5l-.1.1-2.9 2.2v.1C3.2 21.3 7.3 24 12 24z"/>
-                      <path fill="#FBBC05" d="M5.2 14.4c-.3-.8-.4-1.6-.4-2.4s.2-1.7.4-2.4V9.5L2 7.2c-.9 1.7-1.4 3.6-1.4 5.8s.5 4.1 1.4 5.8l3.2-2.4z"/>
-                      <path fill="#EA4335" d="M12 4.8c2.2 0 3.7.9 4.6 1.7l3.3-3.2C17.9 1.5 15.2 0 12 0 7.3 0 3.2 2.7 1.4 6.7l3.2 2.5c1-2.9 3.6-4.4 7.4-4.4z"/>
-                    </svg>
-                    <span>Google</span>
-                  </button>
-                  <button className="oauth-btn github" type="button" onClick={() => signIn('github')}>
-                    <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-                      <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2c-3.3.7-4-1.6-4-1.6-.6-1.4-1.6-2-1.6-2-1.2-.8.1-.8.1-.8 1.4 0 2.1 1.4 2.1 1.4 1.2 2.1 3.1 1.5 3.9 1.1.1-1.1.5-1.8.9-2.3-3.1-.3-6.3-1.6-6.3-7 0-1.5.5-2.7 1.4-3.7-.2-.4-.6-1.7.1-3.5 0 0 1.1-.4 3.7 1.4a13 13 0 0 1 6.8 0c2.6-1.8 3.7-1.4 3.7-1.4.7 1.8.3 3.1.1 3.5.9 1 1.4 2.2 1.4 3.7 0 5.5-3.3 6.7-6.4 7 .5.4 1 1.2 1 2.3v3.4c0 .3.2.7.8.6A12 12 0 0 0 12 .3"/>
-                    </svg>
-                    <span>GitHub</span>
-                  </button>
-                  <div className="acct-note">Log masuk untuk menyegerak penanda merentas peranti</div>
-                </div>
-              )}
-            </div>
-
-            {/* ---- mushaf ---- */}
-            <div className="set-sect">
-              <div className="set-lbl">Mushaf</div>
-              <div className="fstep">
-                <button className="btn" type="button" title="Kecilkan font ( − )" aria-label="Kecilkan font" onClick={() => setFontsize((f) => Math.max(f - STEP, MINFS))}>−</button>
-                <span className="fsreadout">{fontsize}px</span>
-                <button className="btn" type="button" title="Besarkan font ( + )" aria-label="Besarkan font" onClick={() => setFontsize((f) => Math.min(f + STEP, MAXFS))}>+</button>
-              </div>
-              <div className="form-check">
-                <input id="cbTerj" type="checkbox" checked={terjemah} onChange={(e) => { setTerjemah(e.target.checked); lsSet('enableTerjemah', e.target.checked ? '1' : '0'); }} />
-                <label htmlFor="cbTerj">Terjemahan</label>
-              </div>
-              <div className="form-check">
-                <input id="cbArab" type="checkbox" checked={nomborArab} onChange={(e) => { setNomborArab(e.target.checked); lsSet('nomborArab', e.target.checked ? '1' : '0'); }} />
-                <label htmlFor="cbArab">Nombor Ayat Arab</label>
-              </div>
-              <div className="form-check">
-                <input id="cbBaris" type="checkbox" checked={perbaris} onChange={(e) => { setPerbaris(e.target.checked); lsSet('perbaris', e.target.checked ? '1' : '0'); }} />
-                <label htmlFor="cbBaris">Satu Ayat Satu Baris</label>
-              </div>
-            </div>
-
-            {/* ---- tema ---- */}
-            <div className="set-sect">
-              <div className="set-lbl">Tema</div>
-              <div className="seg" role="radiogroup" aria-label="Tema">
-                <button type="button" className={tema === 'cerah' ? 'on' : ''} aria-pressed={tema === 'cerah'} onClick={() => applyTema('cerah')}>
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-                  </svg>
-                  Cerah
-                </button>
-                <button type="button" className={tema === 'gelap' ? 'on' : ''} aria-pressed={tema === 'gelap'} onClick={() => applyTema('gelap')}>
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
-                  </svg>
-                  Gelap
-                </button>
-                <button type="button" className={tema === 'warisan' ? 'on' : ''} aria-pressed={tema === 'warisan'} onClick={() => applyTema('warisan')}>
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M12 2l2.4 5.6L20 10l-5.6 2.4L12 18l-2.4-5.6L4 10l5.6-2.4z" />
-                    <path d="M5 19.5L3.5 21M19 19.5L20.5 21" />
-                  </svg>
-                  Warisan
-                </button>
-              </div>
-            </div>
-
-            {/* ---- qari ---- */}
-            <div className="set-sect">
-              <label className="set-lbl" htmlFor="selqari">Qari</label>
-              <select id="selqari" value={qari} onChange={(e) => { setQari(e.target.value); lsSet('qari', e.target.value); }}>
-                {QARIS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
-              </select>
-            </div>
-
-            {/* ---- app / PWA / TV ---- */}
-            <div className="set-sect">
-              <div className="set-lbl">Aplikasi</div>
-              <div className="form-check">
-                <input id="cbTv" type="checkbox" checked={tvMode} onChange={(e) => applyTv(e.target.checked, true)} />
-                <label htmlFor="cbTv">Mod TV — navigasi remote (D-pad)</label>
-              </div>
-              {installEvt ? (
-                <div className="install-row">
-                  <button
-                    className="btn-sub"
-                    type="button"
-                    onClick={async () => {
-                      installEvt.prompt();
-                      const { outcome } = await installEvt.userChoice;
-                      if (outcome === 'accepted') showToast('Aplikasi dipasang ke skrin utama');
-                      setInstallEvt(null);
-                    }}
-                  >
-                    ⤓ Pasang App (PWA)
-                  </button>
-                </div>
-              ) : (
-                <div className="pwa-note">
-                  {installed ? 'App dipasang — berjalan secara standalone' : 'Tambah ke skrin utama melalui menu pelayar (Add to Home Screen) untuk mod offline'}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
+      {/* settings live on the standard /tetapan page — the old popup modal was
+          replaced: popups + inner scrollbars are hostile to a TV remote */}
 
       {/* bookmarks modal */}
       <div className={`overlay${bmOpen ? ' open' : ''}`} role="dialog" aria-modal="true" aria-label="Penanda"

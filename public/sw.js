@@ -1,7 +1,7 @@
 /* Jom Ngaji Quran service worker — offline-first caching */
-const CACHE = 'jomngaji-v8';
+const CACHE = 'jomngaji-v10';
 const CORE = [
-  '/', '/sinema', '/manifest.json',
+  '/', '/sinema', '/tetapan', '/manifest.json',
   '/data/quran.json', '/data/surah.json', '/data/taf.json',
   '/fonts/amiri-quran.woff2',
   '/fonts/amiri-quran-plain.woff2',

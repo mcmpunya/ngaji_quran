@@ -6,35 +6,26 @@
 // scenery" videos. Sound is the qari (everyayah.com); the YouTube layer stays
 // muted by default so both never fight.
 //
-// Remote / D-pad: OK = play/pause, ← → = prev/next ayat, ↑/↓ = jump to the
-// control bar, Back = back to the mushaf.
+// The bottom bar keeps ONLY the playback essentials — back, surah, video,
+// prev / play / next, tetapan — and AUTO-HIDES after ~3s of idle: it comes
+// back on mouse movement (or any key, so a pure-remote TV can still summon
+// it). Everything else (qari, terjemahan, custom YouTube link, video sound)
+// lives on the standard Tetapan page (/tetapan), which a remote can actually
+// walk through — popups and scrollbars cannot.
+//
+// Remote / D-pad: OK = play/pause, ← → = prev/next ayat, ↑/↓ = scroll a long
+// ayat then the control bar, Back = back to the mushaf.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { QARI_URLS, QARIS } from '../lib/qaris';
+import { QARI_URLS } from '../lib/qaris';
+import { VIDEOS, parseYT } from '../lib/cinema';
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const toArab = (n) => String(n).split('').map((d) => AR_DIGITS[+d]).join('');
 const pad3 = (n) => String(n).padStart(3, '0');
 
-// background videos — all verified embeddable (YouTube oembed 200)
-const VIDEOS = [
-  ['Af0lXvKfW64', 'Kaaba — malam'],
-  ['bD9kyaP_PUI', 'Makkah — senja'],
-  ['AKeUssuu3Is', 'Panorama alam 4K'],
-  ['KLuTLF3x9sA', 'Norway 4K'],
-  ['IfpBeJQWg00', 'Gunung & ngarai 4K'],
-  ['K9g4tgKCB9g', 'BBC Earth — alam'],
-];
 const MIN_FS_AR = 11; // smallest Arabic font — below this the (hidden) box scroll takes over
 const MIN_FS_TR = 11; // smallest translation font
-
-// accept a full URL (watch/youtu.be/shorts/embed/live) or a bare 11-char ID
-const parseYT = (u) => {
-  const s = String(u || '').trim();
-  const m = s.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([A-Za-z0-9_-]{11})/);
-  if (m) return m[1];
-  return /^[A-Za-z0-9_-]{11}$/.test(s) ? s : null;
-};
 
 export default function Sinema({ quran, surahList, tafsir }) {
   const ls = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : v; } catch { return d; } };
@@ -51,11 +42,11 @@ export default function Sinema({ quran, surahList, tafsir }) {
   const [ayah, setAyah] = useState(1);
   const [chain, setChain] = useState(null);      // {surah, ayah} while reciting
   const [paused, setPaused] = useState(false);   // audio suspended (chain kept)
-  const [qari, setQari] = useState('3');
+  const [qari, setQari] = useState('3');         // set on /tetapan — read-only here
   const [videoId, setVideoId] = useState(VIDEOS[0][0]);
-  const [customUrl, setCustomUrl] = useState('');
-  const [terjemah, setTerjemah] = useState(true);
-  const [ytSound, setYtSound] = useState(false);
+  const [terjemah, setTerjemah] = useState(true); // toggled on /tetapan
+  const [ytSound, setYtSound] = useState(false);  // toggled on /tetapan
+  const [barOn, setBarOn] = useState(true);       // control bar visibility (idle-hides)
   const [toast, setToast] = useState('');
 
   const ayBoxRef = useRef(null);   // fixed-height Arabic box (the fit target)
@@ -68,6 +59,13 @@ export default function Sinema({ quran, surahList, tafsir }) {
   const toastTimer = useRef(null);
   const chainRef = useRef(null);  // mirror of chain for key handlers/closures
   const videoIdRef = useRef(VIDEOS[0][0]);
+  const barTimer = useRef(null);  // idle timer for the auto-hiding control bar
+  const barOnRef = useRef(true);  // mirror of barOn for the key handler
+  const ytSoundRef = useRef(false); // mirror of ytSound for closures/watchdog
+  const wdTime = useRef(0);       // watchdog: last sampled video clock
+  const wdStuck = useRef(0);      // watchdog: frozen-clock samples in a row
+  const wdReloads = useRef(0);    // watchdog: stream reloads already tried
+  const ytErrs = useRef(0);       // consecutive loadVideoById errors
 
   const showToast = useCallback((m) => {
     setToast(m);
@@ -97,13 +95,22 @@ export default function Sinema({ quran, surahList, tafsir }) {
     setSurah(s0); setAyah(a0);
     setQari(ls('qari', '3'));
     setTerjemah(ls('enableTerjemah', '1') === '1');
+    setYtSound(ls('cinemaYtSound', '0') === '1');
     const v = parseYT(ls('cinemaVideo', ''));
     if (v) setVideoId(v);
   }, [ayatCount]);
 
   // stay deep-linkable: /sinema#3_49 — and follow hash edits while already
-  // on the page (fragment navigation does not remount the component)
-  useEffect(() => { history.replaceState(null, '', `#${surah}_${ayah}`); }, [surah, ayah]);
+  // on the page (fragment navigation does not remount the component).
+  // SKIP the first run: writing the default-state hash on mount clobbered the
+  // deep link (#2_282 → #1_1) before the init effect's state landed, and under
+  // React StrictMode's second mount the init effect re-read the clobbered URL
+  // and the page opened at 1:1 instead of the linked ayat
+  const firstHashRun = useRef(true);
+  useEffect(() => {
+    if (firstHashRun.current) { firstHashRun.current = false; return; }
+    history.replaceState(null, '', `#${surah}_${ayah}`);
+  }, [surah, ayah]);
   useEffect(() => {
     const onHash = () => {
       if (chainRef.current) return; // recitation drives the display, not the URL
@@ -125,12 +132,19 @@ export default function Sinema({ quran, surahList, tafsir }) {
       if (!el || !box) return;
       const over = (fs) => {
         el.style.fontSize = `${fs}px`;
-        const r = el.getBoundingClientRect();
-        return r.height > box.clientHeight + 1 || r.width > box.clientWidth + 1;
+        // scrollHeight/scrollWidth (integer, rounded UP by the browser) is the
+        // same arithmetic the box's own overflow uses — getBoundingClientRect
+        // is fractional and could "fit" a size the box then scrolls by ~6px
+        return el.scrollHeight > box.clientHeight + 1 || el.scrollWidth > box.clientWidth + 1;
       };
       if (!over(hiPx)) return; // fits at max size — done
       let a = loPx; let b = hiPx;
       while (b - a > 1) { const m = Math.floor((a + b) / 2); if (!over(m)) a = m; else b = m; }
+      // post-guard: shrink until the SETTLED layout truly fits — guards against
+      // rounding drift between the search's probes and the final layout (an
+      // ayat was observed passing the probe at 29px yet scrolling 6px after)
+      let guard = 0;
+      while (a > loPx && over(a) && guard++ < 60) a -= 1;
       el.style.fontSize = `${a}px`;
     };
     const vw = window.innerWidth || 1280; const vh = window.innerHeight || 720;
@@ -142,25 +156,40 @@ export default function Sinema({ quran, surahList, tafsir }) {
   useEffect(() => {
     let dead = false;
     const later = () => { if (!dead) fitAll(); };
-    // Amiri Quran swaps in late on first visit — re-fit once fonts truly ready
+    // Amiri Quran swaps in late on first visit — re-fit once fonts truly ready.
+    // fonts.ready can resolve BEFORE the woff2 swap lands (font-display: swap),
+    // so also listen for loadingdone: the late swap changes the paragraph's
+    // metrics after the fit already ran and nothing else would re-trigger
     if (document.fonts?.ready) document.fonts.ready.then(later);
+    document.fonts?.addEventListener?.('loadingdone', later);
     const t = setTimeout(later, 500);
     const onR = () => { setTimeout(later, 120); };
     window.addEventListener('resize', onR);
-    return () => { dead = true; clearTimeout(t); window.removeEventListener('resize', onR); };
+    return () => { dead = true; clearTimeout(t); window.removeEventListener('resize', onR); document.fonts?.removeEventListener?.('loadingdone', later); };
   }, [fitAll]);
 
   // the stage's height changes with the control bar (it wraps on narrow
-  // screens) and TV-mode control sizing — refit whenever the box moves
+  // screens) and TV-mode control sizing — refit whenever the box moves; and
+  // observe the PARAGRAPHS too: a late font swap changes their metrics without
+  // touching the fixed-size boxes, and that change needs a refit
   useEffect(() => {
-    const box = ayBoxRef.current;
-    if (!box || typeof ResizeObserver === 'undefined') return undefined;
+    const targets = [ayBoxRef.current, trBoxRef.current, ayRef.current, trRef.current].filter(Boolean);
+    if (!targets.length || typeof ResizeObserver === 'undefined') return undefined;
     const ro = new ResizeObserver(() => fitAll());
-    ro.observe(box);
+    targets.forEach((t) => ro.observe(t));
     return () => ro.disconnect();
   }, [fitAll]);
 
   // ---------- YouTube background ----------
+  // The user's symptom: the background "played a few seconds then failed to
+  // load". Root cause: the player was fire-and-forget — ONE playVideo() on
+  // ready and nothing ever looked at it again. On a TV WebView that single
+  // shot is not enough: autoplay can be refused (state -1), Android's audio
+  // focus pauses the iframe when the qari <audio> starts (2), a slow link
+  // stalls it mid-stream (3, or "playing" with a frozen clock), and ended
+  // (0) sometimes ignores the playlist loop. Fix: a WATCHDOG below samples
+  // the player every few seconds and heals whichever state it fell into, so
+  // the background keeps looping for as long as the recitation runs.
   useEffect(() => {
     const makePlayer = () => {
       if (!window.YT?.Player || !ytHostRef.current) return;
@@ -172,11 +201,24 @@ export default function Sinema({ quran, surahList, tafsir }) {
           autoplay: 1, mute: 1, controls: 0, loop: 1, playlist: v,
           playsinline: 1, rel: 0, modestbranding: 1, disablekb: 1,
           iv_load_policy: 3, fs: 0,
+          // no quality var: forced 1080p was the classic "few seconds then
+          // stall" on a TV link — auto lets YouTube adapt to the bandwidth
         },
         events: {
           onReady: (e) => { e.target.mute(); e.target.playVideo(); },
           onStateChange: (e) => { if (e.data === 0) { e.target.seekTo(0); e.target.playVideo(); } }, // hard loop
-          onError: () => showToast('Video latar gagal dimuatkan — cuba video lain'),
+          onError: (e) => {
+            // 2 bad param · 5 html5 error · 100 removed/private · 101/150
+            // embedding blocked — try the NEXT background so the recitation
+            // keeps its video layer (typing a URL on a TV is impossible)
+            const cur = videoIdRef.current;
+            const i = VIDEOS.findIndex(([id]) => id === cur);
+            const nxt = VIDEOS[(i + 1 + Math.floor(Math.random() * (VIDEOS.length - 1))) % VIDEOS.length];
+            ytErrs.current += 1;
+            if (ytErrs.current > VIDEOS.length) { showToast('Video latar gagal — pilih video lain di Tetapan'); return; }
+            showToast(`Video tidak dapat diputar — cuba ${nxt[1]}`);
+            setVideoId(nxt[0]); lsSet('cinemaVideo', nxt[0]);
+          },
         },
       });
     };
@@ -189,22 +231,67 @@ export default function Sinema({ quran, surahList, tafsir }) {
         document.head.appendChild(s);
       }
     }
+    // debug handle — inspect the live player from console / TV WebView remote debug:
+    // window.__sinema.yt.current.getPlayerState() / getCurrentTime()
+    window.__sinema = { yt: ytRef, videoId: videoIdRef };
     return () => { try { ytRef.current?.destroy?.(); } catch {} ytRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // background switch without recreating the iframe
+  // the watchdog: sample the player every 4s and heal it (see comment above)
+  useEffect(() => {
+    const wd = setInterval(() => {
+      const p = ytRef.current;
+      if (!p?.getPlayerState) return;
+      let st; try { st = p.getPlayerState(); } catch { return; }
+      const t = p.getCurrentTime?.() || 0;
+      if (st === 1 && t !== wdTime.current) {
+        // healthy and advancing — reset the stickiness and error counters
+        wdStuck.current = 0; wdReloads.current = 0; ytErrs.current = 0;
+      } else if (st === 0 || st === -1 || st === 2 || st === 5) {
+        // ended / never started / paused (Android audio focus steals it when
+        // the qari starts) / cued: (re)start, looping back to 0 when ended
+        if (st === 0) p.seekTo(0);
+        p.playVideo();
+      } else if ((st === 1 || st === 3) && t === wdTime.current) {
+        // "playing" or buffering but the clock is frozen — the stall the user
+        // saw. Reload the stream; if reloads keep failing, rotate videos.
+        wdStuck.current += 1;
+        if (wdStuck.current >= 2) {
+          if (wdReloads.current < 3) {
+            wdReloads.current += 1;
+            p.loadVideoById({ videoId: videoIdRef.current, startSeconds: 0 });
+            if (!ytSoundRef.current) p.mute?.();
+          } else {
+            const cur = videoIdRef.current;
+            const i = VIDEOS.findIndex(([id]) => id === cur);
+            const nxt = VIDEOS[(i + 1) % VIDEOS.length];
+            showToast(`Sambungan perlahan — cuba ${nxt[1]}`);
+            setVideoId(nxt[0]); lsSet('cinemaVideo', nxt[0]);
+            wdReloads.current = 0;
+          }
+          wdStuck.current = 0;
+        }
+      }
+      wdTime.current = t;
+    }, 4000);
+    return () => clearInterval(wd);
+  }, [showToast]);
+
+  // background switch without recreating the iframe — quality left on auto:
+  // forcing hd1080 stalled slow TV links ("few seconds then failed to load")
   useEffect(() => {
     videoIdRef.current = videoId;
     const p = ytRef.current;
     if (p?.loadVideoById) {
-      p.loadVideoById({ videoId, startSeconds: 0, suggestedQuality: 'hd1080' });
+      p.loadVideoById({ videoId, startSeconds: 0 });
       if (!ytSound) p.mute?.();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoId]);
 
   useEffect(() => {
+    ytSoundRef.current = ytSound;
     const p = ytRef.current;
     if (!p) return;
     if (ytSound) { p.unMute?.(); p.setVolume?.(25); } else p.mute?.();
@@ -230,6 +317,13 @@ export default function Sinema({ quran, surahList, tafsir }) {
       audio = new Audio(); audio.preload = 'auto';
       audio.addEventListener('pause', () => setPaused(true));
       audio.addEventListener('play', () => setPaused(false));
+      // Android's audio focus can PAUSE the YouTube iframe the moment the
+      // qari starts — nudge the background back to playing on every ayat so
+      // the video stays alive for as long as the recitation runs
+      audio.addEventListener('play', () => {
+        const p = ytRef.current;
+        if (p?.getPlayerState && p.getPlayerState() !== 1) p.playVideo?.();
+      });
       audioElRef.current = audio;
     }
     let retried = false;
@@ -274,28 +368,52 @@ export default function Sinema({ quran, surahList, tafsir }) {
     }
   };
 
-  const toggleFullscreen = () => {
-    try {
-      if (document.fullscreenElement) document.exitFullscreen?.();
-      else document.documentElement.requestFullscreen?.().catch(() => showToast('Skrin penuh tidak disokong peranti ini'));
-    } catch { showToast('Skrin penuh tidak disokong peranti ini'); }
-  };
-
-  const applyCustom = () => {
-    const id = parseYT(customUrl);
-    if (!id) { showToast('Pautan YouTube tidak dikenali'); return; }
-    setVideoId(id); lsSet('cinemaVideo', id); setCustomUrl('');
-    showToast('Latar video dikemas kini');
-  };
+  // ---------- auto-hiding control bar ----------
+  // the bar fades out after ~3s of idle and comes back on mouse movement
+  // (the user's ask) — plus any key or pointer press, so a pure-remote TV can
+  // still summon it. While a control inside the bar HOLDS focus (remote
+  // navigation), it never hides under the user.
+  const pokeBar = useCallback(() => {
+    setBarOn(true);
+    barOnRef.current = true;
+    clearTimeout(barTimer.current);
+    const hide = () => {
+      const cbar = document.querySelector('.sinema .cbar');
+      if (cbar && document.activeElement && cbar.contains(document.activeElement)) {
+        barTimer.current = setTimeout(hide, 1500); // mid-navigation: hold on
+        return;
+      }
+      barOnRef.current = false;
+      setBarOn(false);
+    };
+    barTimer.current = setTimeout(hide, 3200);
+  }, []);
+  useEffect(() => {
+    window.addEventListener('mousemove', pokeBar, { passive: true });
+    window.addEventListener('pointerdown', pokeBar, { passive: true });
+    window.addEventListener('keydown', pokeBar);
+    pokeBar();
+    return () => {
+      window.removeEventListener('mousemove', pokeBar);
+      window.removeEventListener('pointerdown', pokeBar);
+      window.removeEventListener('keydown', pokeBar);
+      clearTimeout(barTimer.current);
+    };
+  }, [pokeBar]);
 
   // ---------- keyboard / remote ----------
   useEffect(() => {
     const onKey = (e) => {
       const tag = (e.target.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
-      // ---- remote BACK / Esc: back to the mushaf ----
+      // ---- remote BACK / Esc: leave fullscreen first, then back to mushaf ----
       const isBack = e.key === 'Escape' || e.key === 'GoBack' || e.keyCode === 4 || e.keyCode === 461 || e.keyCode === 10009;
-      if (isBack) { e.preventDefault(); location.assign('/'); return; }
+      if (isBack) {
+        e.preventDefault();
+        if (document.fullscreenElement) document.exitFullscreen?.();
+        else location.assign('/');
+        return;
+      }
       // ---- D-pad arrows ----
       if (e.key === 'ArrowRight') { e.preventDefault(); gotoAyah(ayah + 1, !!chainRef.current); return; }
       if (e.key === 'ArrowLeft') { e.preventDefault(); gotoAyah(ayah - 1, !!chainRef.current); return; }
@@ -312,7 +430,11 @@ export default function Sinema({ quran, surahList, tafsir }) {
               && (dir > 0 ? b.scrollTop + b.clientHeight < b.scrollHeight - 2 : b.scrollTop > 2),
           );
           if (box) box.scrollTop += dir * Math.round(box.clientHeight * 0.8);
-          else document.querySelector('.cbar select, .cbar .cbtn')?.focus();
+          else if (!barOnRef.current) {
+            // bar was idle-hidden: reveal it first, then focus once visible
+            pokeBar();
+            setTimeout(() => document.querySelector('.cbar select, .cbar .cbtn')?.focus(), 80);
+          } else document.querySelector('.cbar select, .cbar .cbtn')?.focus();
         }
         return;
       }
@@ -351,7 +473,9 @@ export default function Sinema({ quran, surahList, tafsir }) {
         )}
       </main>
 
-      <footer className="cbar">
+      {/* the playback essentials only — surah, video, prev/play/next, tetapan.
+          Everything else lives on /tetapan. Auto-hides when idle (see pokeBar) */}
+      <footer className={`cbar${barOn ? '' : ' off'}`}>
         <div className="prog" aria-hidden="true"><i style={{ width: `${prog}%` }} /></div>
         <div className="cbar-row">
           <a className="cbtn" href="/" title="Kembali ke mushaf (Back / Esc)" aria-label="Kembali ke mushaf">
@@ -373,37 +497,17 @@ export default function Sinema({ quran, surahList, tafsir }) {
           <button type="button" className="cbtn" onClick={() => gotoAyah(ayah + 1, !!chainRef.current)} title="Ayat berikut (→)" aria-label="Ayat berikut">
             <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M16 5h2v14h-2zM4 5v14l11-7z" /></svg>
           </button>
-          <select aria-label="Qari" value={qari} onChange={(e) => { setQari(e.target.value); lsSet('qari', e.target.value); }} title="Qari">
-            {QARIS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
           <select aria-label="Video latar" value={videoId} onChange={(e) => { setVideoId(e.target.value); lsSet('cinemaVideo', e.target.value); }} title="Video latar">
             {VIDEOS.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
           </select>
-          <input
-            type="url" placeholder="Pautan YouTube lain…" value={customUrl}
-            onChange={(e) => setCustomUrl(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') applyCustom(); }}
-            aria-label="Pautan YouTube tersuai"
-          />
-          <button type="button" className="cbtn" onClick={applyCustom} title="Guna pautan ini sebagai latar">Set</button>
-          <button type="button" className={`cbtn${terjemah ? ' on' : ''}`} onClick={() => { const v = !terjemah; setTerjemah(v); lsSet('enableTerjemah', v ? '1' : '0'); }} title="Terjemahan Melayu">
-            Terjemahan{terjemah ? ' ✓' : ''}
-          </button>
-          <button type="button" className={`cbtn${ytSound ? ' on' : ''}`} onClick={() => setYtSound((v) => !v)} title="Bunyi video latar (maraikan bacaan)">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none" />
-              {ytSound
-                ? <path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" />
-                : <path d="M16 9l5 6M21 9l-5 6" />}
+          <a className="cbtn set" href="/tetapan" title="Tetapan — qari, terjemahan, bunyi video" aria-label="Tetapan">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" />
             </svg>
-          </button>
-          <button type="button" className="cbtn" onClick={toggleFullscreen} title="Skrin penuh" aria-label="Skrin penuh">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
-            </svg>
-          </button>
+          </a>
         </div>
-        <div className="sin-hint">OK / Space: main-jeda · ← →: ayat · ↑: kawalan · Back: mushaf</div>
+        <div className="sin-hint">OK: main-jeda · ← →: ayat · ↑: kawalan · gerak tetikus: kawalan · Back: mushaf</div>
       </footer>
 
       {toast && <div className="sin-toast" role="status">{toast}</div>}
