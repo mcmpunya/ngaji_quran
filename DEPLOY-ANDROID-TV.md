@@ -122,6 +122,16 @@ HTTPS, but reading, audio and local bookmarks all work).
   own `<bdi>` isolate — Arabic-Indic digits are bidi-weak, so a bare
   "٦ / ٧" flips to "٧ / ٦" even in an LTR line. The Arabic ayat and surah
   name keep their right-to-left rendering.
+- **The surah dropdown is a searchable picker** (both in the mushaf toolbar
+  and the Sinema control bar): instead of scrolling 114 plain rows, click the
+  button and TYPE — each row shows the surah in Arabic AND Malay (number,
+  latin name, Malay meaning, ayat count), and the search matches all of them:
+  "lembu" → Al-Baqarah, "ikhlas" → Al-Ikhlas, "the cow" (English) →
+  Al-Baqarah, "فاتحة" (Arabic) → Al-Fatihah, "6" → surah 6. On the remote:
+  OK opens, ↓/↑ walk the list (the current surah is highlighted and
+  pre-scrolled), OK picks, Back/Esc closes — the panel owns its keys while
+  open. In Sinema the panel opens UP above the bottom bar; in the reader it
+  drops down from the toolbar.
 - **Sign-in on a TV is painful** (typing an email with a remote). Use the app as a
   guest — bookmarks are kept locally on the TV. Sign in on your phone/laptop if
   you want the synced collection there.

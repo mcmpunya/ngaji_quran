@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { QARI_URLS } from '../lib/qaris';
+import SurahPicker from './SurahPicker';
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const MAXFS = 100, MINFS = 10, STEP = 5;
@@ -679,7 +680,7 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
       if (e.key === 'Enter' || e.keyCode === 23) {
         const focused = document.activeElement && document.activeElement !== document.body;
         if (!focused && !document.querySelector('.overlay.open')) {
-          const first = document.querySelector('.nav select, .nav .btn');
+          const first = document.querySelector('.nav .spick-btn, .nav .btn');
           if (first) { e.preventDefault(); first.focus(); }
         }
         return;
@@ -878,15 +879,11 @@ export default function MushafReader({ quran, surahList, tafsir, wbw }) {
   return (
     <div className="container">
       <nav className="nav" aria-label="Kawalan utama">
-        <select
-          aria-label="Pilih surah"
-          value={String(surah)}
-          onChange={(e) => navigate(Number(e.target.value), 1)}
-        >
-          {Array.from({ length: 114 }, (_, i) => i + 1).map((k) => (
-            <option key={k} value={k}>{k}. {surahList.Arabic_Language[String(k)]}</option>
-          ))}
-        </select>
+        <SurahPicker
+          surahList={surahList}
+          value={surah}
+          onChange={(k) => navigate(Number(k), 1)}
+        />
 
         <IconBtn title="Besarkan font ( + )" label="Besarkan font" onClick={() => setFontsize((f) => Math.min(f + STEP, MAXFS))}>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">

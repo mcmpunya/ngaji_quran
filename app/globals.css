@@ -675,3 +675,98 @@ footer.page .kbd { direction: ltr; display: inline-block; }
 /* the mushaf nav's labeled buttons (Sinema / Tetapan): icon + text — an
    icon-only link was easy to miss on TV ("no sinema link" report) */
 .nav .btn .btxt { font-size: 13px; font-weight: 600; }
+
+/* ============ SurahPicker — searchable surah dropdown (select2-style) ============
+   Replaces the plain <select> in the mushaf toolbar and the Sinema control
+   bar: a button + a panel with a search field and a 114-row list, each row
+   showing the surah in Arabic AND Malay (number, latin name, meaning, ayat
+   count). Typing filters across every field ("lembu" -> Al-Baqarah, "فاتحة"
+   -> Al-Fatihah, "6" -> surah 6); on TV the panel owns ↓/↑/OK/Back. */
+.spick { position: relative; display: flex; }
+.nav .spick { flex: 1 1 170px; min-width: 0; }
+.nav .spick .spick-btn { flex: 1 1 auto; }
+.spick-btn {
+  display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+  font-family: inherit; text-align: left; line-height: 1.15; white-space: nowrap;
+  /* the old .nav select look (light themes) — Sinema overrides below */
+  height: 40px; border: 1px solid var(--brand); border-radius: 8px;
+  background: var(--bg); color: var(--text); padding: 2px 10px; font-size: 16px;
+}
+.spick-btn .sp-num { color: var(--accent); font-size: 0.82em; flex: none; }
+.spick-btn .sp-ar { overflow: hidden; text-overflow: ellipsis; }
+.spick-btn .sp-caret { margin-left: auto; color: var(--text-soft); display: inline-flex; flex: none; }
+.spick-btn:focus-visible { outline: 3px solid var(--brand); outline-offset: 1px; }
+
+.spick-panel {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 400;
+  width: min(92vw, 480px);
+  background: var(--bg-elev); color: var(--text);
+  border: 1px solid var(--border); border-radius: 12px;
+  box-shadow: var(--shadow-panel); overflow: hidden;
+}
+/* Sinema's bar sits at the BOTTOM of the screen — its panel opens UP and
+   centres on the trigger so it never runs off the viewport edge */
+.spick.up .spick-panel { top: auto; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); }
+.sp-search {
+  display: block; width: 100%; border: 0; border-bottom: 1px solid var(--border);
+  background: transparent; color: inherit; font: inherit; font-size: 15px;
+  padding: 11px 14px; outline: none;
+}
+.sp-search::placeholder { color: var(--text-soft); }
+.sp-search:focus { border-bottom-color: var(--accent); }
+.sp-list { max-height: min(48vh, 420px); overflow-y: auto; padding: 5px; overscroll-behavior: contain; }
+.sp-item {
+  display: flex; align-items: center; gap: 9px; padding: 8px 10px;
+  border-radius: 8px; cursor: pointer; font-size: 14.5px; line-height: 1.2;
+}
+.sp-item.act { background: var(--bg-soft); }
+.sp-item .sp-num { color: var(--accent); font-size: 0.85em; min-width: 3.2ch; text-align: center; flex: none; }
+.sp-item .sp-latin { font-weight: 600; }
+.sp-item .sp-ms { color: var(--text-soft); font-size: 13px; }
+.sp-item .sp-cnt { color: var(--text-soft); font-size: 11.5px; flex: none; }
+.sp-item .sp-ar { margin-left: auto; font-size: 16.5px; flex: none; }
+.sp-item.cur .sp-latin { color: var(--accent); }
+.sp-item.cur .sp-num::before { content: '● '; font-size: 7px; vertical-align: 2px; }
+.sp-empty { padding: 18px 12px; text-align: center; color: var(--text-soft); font-size: 14px; }
+
+@media (max-width: 560px) {
+  .nav .spick { flex-basis: 100%; order: -1; }
+}
+
+/* ---- Sinema (always dark) ---- */
+.sinema .spick-btn {
+  background: rgba(255, 255, 255, 0.1); color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 8px;
+  padding: 8px 12px; font-size: 14px; height: auto;
+}
+.sinema .spick-btn:hover { background: rgba(52, 213, 242, 0.25); border-color: #34d5f2; }
+.sinema .spick-btn .sp-num { color: #34d5f2; }
+.sinema .spick-btn .sp-caret { color: rgba(255, 255, 255, 0.65); }
+.sinema .spick-btn:focus-visible { outline: 3px solid #34d5f2; outline-offset: 1px; }
+.sinema .spick-panel {
+  background: rgba(13, 18, 24, 0.96); color: #f2f6f9;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(14px);
+}
+.sinema .sp-search { border-bottom-color: rgba(255, 255, 255, 0.2); }
+.sinema .sp-search:focus { border-bottom-color: #34d5f2; }
+.sinema .sp-item.act { background: rgba(52, 213, 242, 0.18); }
+.sinema .sp-item .sp-num { color: #34d5f2; }
+.sinema .sp-item .sp-ms, .sinema .sp-item .sp-cnt { color: rgba(255, 255, 255, 0.6); }
+.sinema .sp-item.cur .sp-latin { color: #34d5f2; }
+
+/* ---- TV: couch-sized rows, big focus rings (both contexts) ---- */
+[data-tv='on'] .nav .spick-btn { height: 56px; font-size: 19px; }
+[data-tv='on'] .sinema .spick-btn { min-height: 48px; font-size: 17px; padding: 12px 16px; }
+[data-tv='on'] .sp-item { padding: 11px 12px; font-size: 17px; }
+[data-tv='on'] .sp-item .sp-ms { font-size: 15px; }
+[data-tv='on'] .sp-item .sp-cnt { font-size: 13px; }
+[data-tv='on'] .sp-item .sp-ar { font-size: 20px; }
+[data-tv='on'] .sp-list { max-height: min(60vh, 560px); }
+[data-tv='on'] .sp-search { font-size: 17px; padding: 13px 14px; }
+[data-tv='on'] .spick-btn:focus {
+  outline: 3px solid #34d5f2; outline-offset: 3px; border-radius: 12px;
+  box-shadow: 0 0 0 6px rgba(52, 213, 242, 0.28), 0 0 28px rgba(52, 213, 242, 0.5);
+}
+[data-tv='on'] .sinema .spick.up .spick-panel { bottom: calc(100% + 12px); }

@@ -19,11 +19,12 @@
 // The chain never stops on its own: when a surah's last ayat ends the
 // narration AUTO-ADVANCES into the next surah (basmalah prelude included,
 // At-Taubah excepted) until Surah 114 closes the mushaf (khatam) — or the
-// user pauses / navigates away. Surah switching from the select stops it.
+// user pauses / navigates away. Surah switching (the searchable picker) stops it.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { QARI_URLS } from '../lib/qaris';
 import { VIDEOS, parseYT } from '../lib/cinema';
+import SurahPicker from './SurahPicker';
 
 const AR_DIGITS = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
 const toArab = (n) => String(n).split('').map((d) => AR_DIGITS[+d]).join('');
@@ -421,8 +422,7 @@ export default function Sinema({ quran, surahList, tafsir }) {
     else { chainRef.current = null; setChain(null); }
   };
 
-  const onSurah = (e) => {
-    const s2 = Number(e.target.value);
+  const onSurah = (s2) => {
     setSurah(s2); setAyah(1);
     if (chainRef.current) { // switching surah stops the recitation (reader parity)
       const a = audioElRef.current;
@@ -496,8 +496,8 @@ export default function Sinema({ quran, surahList, tafsir }) {
           else if (!barOnRef.current) {
             // bar was idle-hidden: reveal it first, then focus once visible
             pokeBar();
-            setTimeout(() => document.querySelector('.cbar select, .cbar .cbtn')?.focus(), 80);
-          } else document.querySelector('.cbar select, .cbar .cbtn')?.focus();
+            setTimeout(() => document.querySelector('.cbar .spick-btn, .cbar select, .cbar .cbtn')?.focus(), 80);
+          } else document.querySelector('.cbar .spick-btn, .cbar select, .cbar .cbtn')?.focus();
         }
         return;
       }
@@ -565,11 +565,7 @@ export default function Sinema({ quran, surahList, tafsir }) {
           <a className="cbtn" href="/" title="Kembali ke mushaf (Back / Esc)" aria-label="Kembali ke mushaf">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11l9-8 9 8M6 10v10h12V10" /></svg>
           </a>
-          <select aria-label="Pilih surah" value={String(surah)} onChange={onSurah} title="Surah">
-            {Array.from({ length: 114 }, (_, i) => i + 1).map((k) => (
-              <option key={k} value={k}>{k}. {surahList.Arabic_Language[String(k)]}</option>
-            ))}
-          </select>
+          <SurahPicker surahList={surahList} value={surah} onChange={onSurah} up />
           <button type="button" className="cbtn" onClick={() => gotoAyah(ayah - 1, !!chainRef.current)} title="Ayat sebelum (←)" aria-label="Ayat sebelum" disabled={ayah <= 1}>
             <svg viewBox="0 0 24 24" fill="currentColor" stroke="none"><path d="M6 5h2v14H6zM20 5v14L9 12z" /></svg>
           </button>
